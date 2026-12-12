@@ -101,7 +101,7 @@ end
 function SWEP:IsInScope()
     local sightdelta = self:Curve(self:GetSightDelta())
 
-    return (SERVER or !self:GetPeeking()) and !self:GetSafe() and ((self:GetScopeLevel() > 0 and sightdelta > 0.5) or (sightdelta > 0.9))
+    return (SERVER or !self:GetPeeking()) and !self:GetSafe() and (self:GetScopeLevel() > 0 and sightdelta > 0.7)
 end
 
 function SWEP:DoScope()
@@ -191,11 +191,6 @@ function SWEP:ThinkSights()
 
     local ftp = IsFirstTimePredicted()
     local ftsp = IsFirstTimePredicted() or !game.SinglePlayer()
-
-    if self:GetOwner():KeyDown(IN_USE) and self:GetOwner():KeyPressed(IN_ATTACK2) and ftsp then
-        self:ToggleSafety()
-        return
-    end
 
     if ftp and self:GetValue("Bipod") and self:GetOwner():KeyPressed(IN_ATTACK2)
             and !self:GetInBipod() and self:CanBipod() and ftsp then
@@ -371,21 +366,14 @@ function SWEP:DoOldSchoolScopeBehavior()
             and !self:HasOptic()
 end
 
-
 function SWEP:GetAimDownSightsTime(base)
-    if base then
-        return self:GetBaseValue("AimDownSightsTime") * TacRP.ConVars["mult_aimdownsights"]:GetFloat()
-    else
-        return self:GetValue("AimDownSightsTime") * TacRP.ConVars["mult_aimdownsights"]:GetFloat()
-    end
+    local valfunc = base and self.GetBaseValue or self.GetValue
+    return valfunc(self, "AimDownSightsTime")
 end
 
 function SWEP:GetSprintToFireTime(base)
-    if base then
-        return self:GetBaseValue("SprintToFireTime") * TacRP.ConVars["mult_sprinttofire"]:GetFloat()
-    else
-        return self:GetValue("SprintToFireTime") * TacRP.ConVars["mult_sprinttofire"]:GetFloat()
-    end
+    local valfunc = base and self.GetBaseValue or self.GetValue
+    return valfunc(self, "SprintToFireTime")
 end
 
 function SWEP:GetPeeking()

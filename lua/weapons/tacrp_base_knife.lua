@@ -9,8 +9,8 @@ SWEP.Category = "Tactical RP (Special)"
 
 SWEP.NoAimAssist = true
 
-SWEP.SubCatTier = "9Special"
-SWEP.SubCatType = "8Melee Weapon"
+SWEP.SubCatTier = "Special"
+SWEP.SubCatType = "Melee Weapon"
 
 SWEP.ViewModel = "models/weapons/tacint/v_knife.mdl"
 SWEP.WorldModel = "models/weapons/tacint/w_knife.mdl"
@@ -129,13 +129,19 @@ SWEP.FreeAim = false
 SWEP.DrawCrosshair = true
 SWEP.DrawCrosshairInSprint = true
 SWEP.CrosshairStatic = true
+SWEP.DeployEarlyFraction = 0.5
 
-function SWEP:PrimaryAttack()
+function SWEP:PrimaryAttack() end
+
+function SWEP:Player_Primary()
     local stop = self:RunHook("Hook_PreShoot")
     if stop then return end
-
+    if self:GetAnimLockTime() > CurTime() then return end
     self:Melee()
-    return
+end
+
+function SWEP:Player_Secondary()
+    self:RunHook("Hook_SecondaryAttack")
 end
 
 function SWEP:ThinkSprint()

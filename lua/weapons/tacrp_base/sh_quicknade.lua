@@ -6,10 +6,9 @@ function SWEP:IsQuickNadeAllowed()
 end
 
 function SWEP:PrimeGrenade()
-    self.Primary.Automatic = true
-
     if !self:IsQuickNadeAllowed() and !self:GetValue("PrimaryGrenade") then return end
-    if self:StillWaiting(nil, true) then return end
+    if self:StillWaitingSuper() then return end
+    if self:GetNextGrenadeTime() > CurTime() then return end
     if self:GetPrimedGrenade() then return end
 
     if engine.ActiveGamemode() == "terrortown" and GetRoundState() == ROUND_PREP and ((TTT2 and !GetConVar("ttt_nade_throw_during_prep"):GetBool()) or (!TTT2 and GetConVar("ttt_no_nade_throw_during_prep"):GetBool())) then
@@ -21,8 +20,6 @@ function SWEP:PrimeGrenade()
     end
 
     -- if self:SprintLock() then return end
-
-    self:CancelReload()
 
     local nade = self:GetValue("PrimaryGrenade") and TacRP.QuickNades[self:GetValue("PrimaryGrenade")] or self:GetGrenade()
 
@@ -40,19 +37,18 @@ function SWEP:PrimeGrenade()
         rate = rate * 1.5
     end
 
-    local t = self:PlayAnimation("prime_grenade", rate, true)
-
+    self:CancelReload(false)
     self:SetPrimedGrenade(true)
     self:ToggleBlindFire(TacRP.BLINDFIRE_NONE)
     self:ScopeToggle(0)
-
+    
     local ct = CurTime()
-
-    self:SetStartPrimedGrenadeTime(ct)
-    self:SetAnimLockTime(ct + (t * 0.75))
-    self:SetNextPrimaryFire(ct + (t * 1.1))
-
-    self:GetOwner():DoCustomAnimEvent(PLAYERANIMEVENT_ATTACK_SECONDARY, t * 1000)
+    self:SetStartPrimedGrenadeTime( ct )
+    self:PlayAnimation("prime_grenade", rate, true)
+    self:SetNextGrenadeTime( ct + self.Grenade_Delay * rate )
+    self:SetThrowGrenadeTime( ct + self.Grenade_ThrowDelay * rate )
+    self:SetAnimLockTime( ct + self.Grenade_AnimLockTime * rate )
+    self:GetOwner():DoCustomAnimEvent(PLAYERANIMEVENT_ATTACK_SECONDARY, rate * 1000)
 
     if !nade.NoSounds then
         self:EmitSound(nade.PullSound or ("TacRP/weapons/grenade/pullpin-" .. math.random(1, 2) .. ".wav"), 65)
@@ -78,7 +74,7 @@ function SWEP:ThrowGrenade()
     local t = 0
 
     if !nade.OverhandOnly and (self.GrenadeThrowOverride == true or (self.GrenadeThrowOverride == nil and !self:GetOwner():KeyDown(self.GrenadeDownKey))) then
-        t = self:PlayAnimation("throw_grenade_underhand", self:GetValue("QuickNadeTimeMult"), true, true)
+        t = self:PlayAnimation("throw_grenade_underhand", self:GetValue("QuickNadeTimeMult"), true)
 
         force = force / 2
         ang:RotateAroundAxis(ang:Right(), 20)
@@ -90,7 +86,7 @@ function SWEP:ThrowGrenade()
         end
     else
         ang:RotateAroundAxis(ang:Right(), 5)
-        t = self:PlayAnimation("throw_grenade", self:GetValue("QuickNadeTimeMult"), true, true)
+        t = self:PlayAnimation("throw_grenade", self:GetValue("QuickNadeTimeMult"), true)
     end
 
     self.GrenadeThrowOverride = nil
@@ -183,7 +179,7 @@ function SWEP:ThrowGrenade()
             end
         else
             self:SetTimer(t, function()
-                self:PlayAnimation("deploy", self:GetValue("DeployTimeMult"), true, true)
+                self:PlayAnimation("deploy", self:GetValue("DeployTimeMult"), true)
             end)
         end
     elseif nade.Singleton and self:GetOwner():HasWeapon(nade.GrenadeWep) then
@@ -329,20 +325,31 @@ function SWEP:ThinkGrenade()
         end
     end
 
-    if self:GetOwner():KeyPressed(IN_GRENADE1) then
+    local ply = self:GetOwner()
+    if ply:KeyDown(IN_GRENADE1) then
         self:PrimeGrenade()
-    elseif !tobool(self:GetOwner():GetInfo("tacrp_nademenu")) and self:GetOwner():KeyPressed(self.GrenadeMenuKey) then
-        self:SelectGrenade()
-    elseif tobool(self:GetOwner():GetInfo("tacrp_nademenu")) and self.GrenadeMenuKey != IN_GRENADE2 and !self:GetOwner():KeyDown(self.GrenadeMenuKey) then
+    elseif !tobool(ply:GetInfo("tacrp_nademenu")) and ply:KeyPressed(self.GrenadeMenuKey) then
+        local selected_nade = self:GetGrenadeIndex()
+        -- choose only valid grenades
+        for i=1, TacRP.QuickNades_Count do
+            local target_nade = selected_nade + i
+            target_nade = ((target_nade-1) % TacRP.QuickNades_Count) + (ply:KeyDown(IN_WALK) and -1 or 1)
+            if self:CheckGrenade(target_nade, true) then
+                self:SelectGrenade(target_nade)
+                ply:EmitSound("tacrp/weapons/grenade/roll-" .. math.random(1, 3) .. ".wav")
+                break
+            end
+        end
+    elseif tobool(ply:GetInfo("tacrp_nademenu")) and self.GrenadeMenuKey != IN_GRENADE2 and !ply:KeyDown(self.GrenadeMenuKey) then
         self.GrenadeMenuKey = IN_GRENADE2
     end
 
-    if CLIENT and self.GrenadeWaitSelect and self:GetOwner():HasWeapon(self.GrenadeWaitSelect) then
-        input.SelectWeapon(self:GetOwner():GetWeapon(self.GrenadeWaitSelect))
+    if CLIENT and self.GrenadeWaitSelect and ply:HasWeapon(self.GrenadeWaitSelect) then
+        input.SelectWeapon(ply:GetWeapon(self.GrenadeWaitSelect))
         self.GrenadeWaitSelect = nil
     end
 
-    if self:GetPrimedGrenade() and self:GetAnimLockTime() < CurTime() then
+    if self:GetPrimedGrenade() and self:GetThrowGrenadeTime() <= CurTime() then
         self:ThrowGrenade()
         self:SetPrimedGrenade(false)
     end

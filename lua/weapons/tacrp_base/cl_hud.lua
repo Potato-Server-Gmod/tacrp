@@ -1,14 +1,46 @@
+local s = TacRP.SS
+
 function SWEP:ShouldDrawCrosshair()
-    if !TacRP.ConVars["crosshair"]:GetBool() then
-        return self:DoLowerIrons() and self:GetSightAmount() > 0 and !self:GetPeeking() and !self:GetReloading()
+    if not TacRP.ConVars["crosshair"]:GetBool() then
+        return false
     end
-    return !self:GetReloading() and !self:GetCustomize() and !self:GetSafe() and self:GetBlindFireMode() == TacRP.BLINDFIRE_NONE
-        and !(self:SprintLock() and !self.DrawCrosshairInSprint)
-        and !(self:DoForceSightsBehavior() and !self:GetPeeking())
-        and !self:GetJammed()
-        and (self:GetSightAmount() <= 0.5 or (self:GetPeeking() and !self:GetValue("ThermalCamera")) or self:DoLowerIrons())
-        and !(self:IsQuickNadeAllowed() and tobool(self:GetOwner():GetInfo("tacrp_nademenu")) and self:GetOwner():KeyDown(IN_GRENADE2))
-        and !(self:GetValue("CanBlindFire") and tobool(self:GetOwner():GetInfo("tacrp_blindfiremenu")) and (self:GetOwner():KeyDown(IN_ZOOM) or self:GetOwner().TacRPBlindFireDown))
+    if self:GetBlindFireMode() ~= TacRP.BLINDFIRE_NONE then
+        return false
+    end
+    if not self:DoLowerIrons() and self:GetSightAmount() > 0.3 and self:GetScopeLevel() > 0 and not self:GetPeeking() then
+        return false
+    end
+    if self:GetReloading() or self:GetSafe() or self:GetCustomize() then
+        return false
+    end
+    if self:SprintLock() and not self.DrawCrosshairInSprint then
+        return false
+    end
+    if self:GetJammed() then
+        return false
+    end
+    if self:GetPeeking() and self:GetValue("ThermalCamera") then
+        return false
+    end
+
+    local p = self:GetOwner()
+    if (p:KeyDown(IN_ZOOM) or p.TacRPBlindFireDown)
+        and self:GetValue("CanBlindFire") and TacRP.ConVars["blindfiremenu"]:GetBool() then
+        return false
+    end
+    if p:KeyDown(IN_GRENADE2) and self:IsQuickNadeAllowed() and TacRP.ConVars["nademenu"]:GetBool() then
+        return false
+    end
+
+    return true
+end
+
+local function thickrect( x, y, w, h )
+    surface.DrawRect( x-1, y-1, w+2, h+2 )
+end
+
+local function places(num, points)
+    return string.format("%." .. points .. "f", num)
 end
 
 function SWEP:DoDrawCrosshair(x, y)
@@ -32,9 +64,10 @@ function SWEP:DoDrawCrosshair(x, y)
 
     local dir = self:GetShootDir(true)
 
+    local muzzle = self:GetMuzzleOrigin(EyePos())
     local tr = util.TraceLine({
-        start = self:GetMuzzleOrigin(),
-        endpos = self:GetMuzzleOrigin() + (dir:Forward() * 50000),
+        start = muzzle,
+        endpos = muzzle + (dir:Forward() * 50000),
         mask = MASK_SHOT,
         filter = self:GetOwner()
     })
@@ -45,7 +78,7 @@ function SWEP:DoDrawCrosshair(x, y)
     cam.End3D()
     local x2, y2 = x, y
 
-    local spread = TacRP.GetFOVAcc(self)
+    local spread = TacRP.GetFOVAcc(self:GetSpread())
     local sway = self:IsSwayEnabled() and self:GetSwayAmount() or self:GetForcedSwayAmount()
 
     local truepos = self:GetValue("TacticalCrosshairTruePos")
@@ -67,7 +100,7 @@ function SWEP:DoDrawCrosshair(x, y)
         tacfunc(self, truepos and x2 or x, truepos and y2 or y, spread, sway)
     end
 
-    spread = math.Round( math.max(spread, 2) + TacRP.SS(sway * math.pi))
+    --spread = math.Round( math.max(spread, 2) + TacRP.SS(sway * math.pi))
 
     if !dev and self.CrosshairAlpha <= 0 then return true end
 
@@ -99,65 +132,162 @@ function SWEP:DoDrawCrosshair(x, y)
         surface.DrawOutlinedRect(x + 7, y - 1.25, 8, 5, 1)
     elseif TacRP.ConVars["crosshair"]:GetBool() then
         clr = clr or Color(50, 255, 50)
-        surface.SetDrawColor(clr.r, clr.g, clr.b, clr.a * self.CrosshairAlpha)
+        local clr = Color(clr.r, clr.g, clr.b, clr.a * self.CrosshairAlpha)
+        
+        local crosshair_length = 4
 
-        surface.DrawRect(x, y, 1, 1)
-        if self.CrosshairStatic then spread = 16 end
-        local w = 16
-        surface.DrawLine(x, y - spread - w, x, y - spread)
-        surface.DrawLine(x, y + spread, x, y + spread + w)
-        surface.DrawLine(x - spread - w, y, x - spread, y)
-        surface.DrawLine(x + spread, y, x + spread + w, y)
+        if not self.CrosshairStatic and not self:UseAltRecoil() then
+            local spread = self:GetValue("Spread")
+            spread = spread + self:GetValue("HipFireSpreadPenalty")
+            local bloom_spread = self:GetValue("RecoilSpreadPenalty")
+            local thickness = 6
+            local length = 1
+            local spread = spread + (bloom_spread * self:GetValue("RecoilMaximum"))
+            local distance = TacRP.GetFOVAcc(spread)
+            for i=1, 2 do
+                surface.SetDrawColor( i==1 and color_black or clr )
+                local rect = i==1 and thickrect or surface.DrawRect
+                rect( x + distance, y - thickness/2, length, thickness )
+                rect( x - distance - length, y - thickness/2, length, thickness )
+            end
+        end
+        
+        if not self.CrosshairStatic then
+            local distance = TacRP.GetFOVAcc(self:GetValue("Spread") + self:GetValue("HipFireSpreadPenalty"))
+            local thickness = 2
+            local length = 1
+            for i=1, 2 do
+                surface.SetDrawColor( i==1 and color_black or clr )
+                local rect = i==1 and thickrect or surface.DrawRect
+                rect( x + distance, y - thickness/2, length, thickness )
+                rect( x - distance - length, y - thickness/2, length, thickness )
+            end
+        end
+        
+        do
+            local distance = spread
+            if self.CrosshairStatic then distance = s(8) end
+            local thickness = 2
+            local length = crosshair_length
+            for i=1, 2 do
+                surface.SetDrawColor( i==1 and color_black or clr )
+                local rect = i==1 and thickrect or surface.DrawRect
+                rect( x - thickness/2, y + distance, thickness, length )
+                rect( x - thickness/2, y - distance - length, thickness, length )
+                rect( x + distance, y - thickness/2, length, thickness )
+                rect( x - distance - length, y - thickness/2, length, thickness )
+            end
+        end
     end
 
     -- Developer Crosshair
     if dev then
-
+        local radius = s(2)
         if self:StillWaiting() then
-            surface.SetDrawColor(150, 150, 150, 75)
+            surface.SetDrawColor(150, 150, 150)
         else
-            surface.SetDrawColor(255, 50, 50, 75)
+            surface.SetDrawColor(255, 50, 50)
         end
-        surface.DrawLine(x2, y2 - 256, x2, y2 + 256)
-        surface.DrawLine(x2 - 256, y2, x2 + 256, y2)
-        spread = TacRP.GetFOVAcc(self)
-        local recoil_txt = "Recoil: " .. tostring(math.Round(self:GetRecoilAmount() or 0, 3))
+        surface.DrawLine(x2, y2 - radius, x2, y2 + radius)
+        surface.DrawLine(x2 - radius, y2, x2 + radius, y2)
+        spread = TacRP.GetFOVAcc(self:GetSpread())
         surface.DrawCircle(x2, y2, spread, 255, 255, 255, 75)
         surface.DrawCircle(x2, y2, spread + 1, 255, 255, 255, 75)
-        surface.SetFont("TacRP_Myriad_Pro_32_Unscaled")
-        surface.SetTextColor(255, 255, 255, 255)
-        surface.SetTextPos(x2 - 256, y2)
-        surface.DrawText(recoil_txt)
-        local spread_txt = tostring("Cone: " .. math.Round(math.deg(self:GetSpread()), 3)) .. " deg"
-        surface.SetTextPos(x2 - 256, y2 - 34)
-        surface.DrawText(spread_txt)
-        local spread_txt = tostring(math.Round( math.deg(self:GetSpread()) * 60, 3)) .. "MOA"
-        surface.SetTextPos(x2 - 256, y2 - 66)
-        surface.DrawText(spread_txt)
-        -- local tw = surface.GetTextSize(spread_txt)
-        -- surface.SetTextPos(x2 + 256 - tw, y2)
-        -- surface.DrawText(spread_txt)
 
+        local o_x, o_y = ScrW()/2 - s(256), ScrH()/2 - s(64)
+        local function shift(amt)
+            o_y = o_y + s(amt)
+        end
+
+        S2_DrawText(
+            "Spread",
+            "TacRP_STD_6",
+            o_x,
+            o_y
+        ) shift(6)
+        S2_DrawText(
+            places(math.deg(self:GetSpread()), 1) .. "°",
+            "TacRP_STD_12",
+            o_x,
+            o_y
+        ) shift(12)
+        S2_DrawText(
+            places( math.deg(self:GetSpread()) * 60, 1) .. "`",
+            "TacRP_STD_12",
+            o_x,
+            o_y
+        ) shift(12)
+        S2_DrawText(
+            "Bloom",
+            "TacRP_STD_6",
+            o_x,
+            o_y
+        ) shift(6)
+        S2_DrawText_Col(
+            places(self:GetRecoilAmount(), 1),
+            "TacRP_STD_12",
+            o_x,
+            o_y,
+            self:IsRecoilResetting() and color_white or Color(255, 0, 0)
+        ) shift(12)
+        do
+            surface.SetDrawColor( 0, 0, 0, 255 )
+            local bar_w, bar_h = math.ceil(s(32)), math.ceil(s(2))
+            local inset = 1
+
+            local pers = self:GetLastRecoilTime() + engine.TickInterval() + self:GetRecoilResetTime()
+            pers = pers - CurTime()
+            pers = math.Remap(pers, 0, self:GetRecoilResetTime(), 0, 1)
+            pers = math.Clamp(pers, 0, 1)
+            surface.DrawRect( o_x, o_y, bar_w, bar_h )
+            surface.SetDrawColor( 255, 0, 0, 255 )
+            surface.DrawRect( o_x + inset, o_y + inset, (bar_w - inset*2) * pers, bar_h - inset*2 )
+        end shift(4)
+
+        S2_DrawText(
+            "Range",
+            "TacRP_STD_6",
+            o_x,
+            o_y
+        ) shift(6)
         local dist = (tr.HitPos - tr.StartPos):Length()
-        local dist_txt = math.Round(dist) .. " HU"
-        local tw = surface.GetTextSize(dist_txt)
-        surface.SetTextPos(x2 + 256 - tw, y2)
-        surface.DrawText(dist_txt)
+        S2_DrawText(
+            self:RangeUnitize(dist),
+            "TacRP_STD_12",
+            o_x,
+            o_y
+        ) shift(12)
+        S2_DrawText(
+            math.Round( self:GetDamageAtRange(dist) ) .. " DMG",
+            "TacRP_STD_12",
+            o_x,
+            o_y
+        ) shift(12)
 
-        local damage_txt = math.Round(self:GetDamageAtRange(dist)) .. " DMG"
-        local tw2 = surface.GetTextSize(damage_txt)
-        surface.SetTextPos(x2 + 256 - tw2, y2 - 34)
-        surface.DrawText(damage_txt)
-
-        local sprint_txt = math.Round(self:GetSprintAmount() * 100) .. "%"
-        local tw3 = surface.GetTextSize(sprint_txt)
-        surface.SetTextPos(x2 - tw3 * 0.5, y2 + 256)
-        surface.DrawText(sprint_txt)
-
-        local sight_txt = math.Round(self:GetSightAmount() * 100) .. "%"
-        local tw4 = surface.GetTextSize(sight_txt)
-        surface.SetTextPos(x2 - tw4 * 0.5, y2 + 256 + 32)
-        surface.DrawText(sight_txt)
+        S2_DrawText(
+            "Sprint Amount",
+            "TacRP_STD_6",
+            o_x,
+            o_y
+        ) shift(6)
+        S2_DrawText(
+            math.Round(self:GetSprintAmount() * 100) .. "%",
+            "TacRP_STD_12",
+            o_x,
+            o_y
+        ) shift(12)
+        S2_DrawText(
+            "Sight Amount",
+            "TacRP_STD_6",
+            o_x,
+            o_y
+        ) shift(6)
+        S2_DrawText(
+            math.Round(self:GetSightAmount() * 100) .. "%",
+            "TacRP_STD_12",
+            o_x,
+            o_y
+        ) shift(12)
     end
 
     return true
@@ -269,7 +399,7 @@ function SWEP:DrawBottomBar(x, y, w, h)
             surface.SetFont("TacRP_HD44780A00_5x8_8")
         end
 
-        local nadetext = TacRP:GetPhrase("quicknade." .. nade.PrintName .. ".name") or nade.PrintName
+        local nadetext = TacRP.GetPhrase("quicknade." .. nade.PrintName .. ".name") or nade.PrintName
         surface.SetTextPos(x + TacRP.SS(4) + sg, y + h - sg + TacRP.SS(1))
         surface.DrawText(nadetext)
 
@@ -363,12 +493,12 @@ function SWEP:DrawHUDBackground()
 
     self:DrawCustomizeHUD()
 
-    if !self:GetCustomize() and TacRP.ConVars["hints"]:GetBool() then
+    if !self:GetCustomize() and TacRP.ConVars["hints"]:GetBool() and not TacRP.ConVars["h2_enable"]:GetBool() then
         self:DrawHints()
     end
 
     if !self:GetCustomize() and !TacRP.ConVars["jam_autoclear"]:GetBool() and self:GetJammed() then
-        local text = "[" .. TacRP.GetBindKey("+reload") .. "] " .. TacRP:GetPhrase("hint.unjam")
+        local text = "[" .. TacRP.GetBindKey("+reload") .. "] " .. TacRP.GetPhrase("hint.unjam")
         local font = "TacRP_HD44780A00_5x8_4"
         surface.SetFont(font)
         local w, h = surface.GetTextSize(text)
@@ -380,7 +510,7 @@ function SWEP:DrawHUDBackground()
 
         draw.SimpleText(text, font, ScrW() / 2, ScrH() / 2 + h / 2, color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
     elseif DarkRP and TacRP.ConVars["rp_biocode_cp"]:GetBool() and self:GetNWBool("TacRP_PoliceBiocode") then
-        local text = TacRP:GetPhrase("hint.rp_biocode_cp")
+        local text = TacRP.GetPhrase("hint.rp_biocode_cp")
         local font = "TacRP_HD44780A00_5x8_4"
         surface.SetFont(font)
         local w, h = surface.GetTextSize(text)
@@ -399,7 +529,7 @@ function SWEP:DrawHUDBackground()
     end
 
     if !self:GetCustomize() then
-        if TacRP.ConVars["hud"]:GetBool() and TacRP.ConVars["drawhud"]:GetBool() and engine.ActiveGamemode() != "terrortown" then
+        if not TacRP.ConVars["h2_enable"]:GetBool() and TacRP.ConVars["hud"]:GetBool() and TacRP.ConVars["drawhud"]:GetBool() and engine.ActiveGamemode() != "terrortown" then
 
             local w = TacRP.SS(110)
             local h = TacRP.SS(40)
@@ -409,7 +539,7 @@ function SWEP:DrawHUDBackground()
             surface.SetDrawColor(0, 0, 0, 150)
             TacRP.DrawCorneredBox(x, y, w, h, col)
 
-            local name_txt = TacRP:GetPhrase("wep." .. self:GetClass() .. ".name") or self:GetValue("PrintName")
+            local name_txt = TacRP.GetPhrase("wep." .. self:GetClass() .. ".name") or self:GetValue("PrintName")
 
             surface.SetFont("TacRP_HD44780A00_5x8_8")
             local tw = surface.GetTextSize(name_txt)
@@ -1015,7 +1145,6 @@ function SWEP:DrawHUDBackground()
 
     self:DrawBlindFireHUD()
 
-    lastammo = self:Clip1()
     lastarmor = LocalPlayer():Armor()
 end
 
@@ -1023,7 +1152,7 @@ SWEP.Mat_Select = nil
 
 function SWEP:DrawWeaponSelection(x, y, w, h, a)
     if !self.Mat_Select then
-        self.Mat_Select = Material(self.IconOverride or  "entities/" .. self:GetClass() .. ".png", "smooth mips")
+        self.Mat_Select = Material(self.IconOverride or ("entities/" .. self:GetClass() .. ".png"), "smooth mips")
 
     end
 
@@ -1042,9 +1171,9 @@ end
 
 function SWEP:RangeUnitize(range)
     if TacRP.ConVars["metricunit"]:GetBool() then
-        return tostring(math.Round(range * TacRP.HUToM)) .. TacRP:GetPhrase("unit.meter")
+        return tostring(math.Round(range * TacRP.HUToM)) .. TacRP.GetPhrase("unit.meter")
     else
-        return tostring(math.Round(range)) .. TacRP:GetPhrase("unit.hu")
+        return tostring(math.Round(range)) .. TacRP.GetPhrase("unit.hu")
     end
 end
 
@@ -1097,8 +1226,8 @@ function SWEP:DrawLockOnHUD()
     })
     cam.Start3D()
         local w2s = tr.HitPos:ToScreen()
-        sx = math.Round(w2s.x)
-        sy = math.Round(w2s.y)
+        local sx = math.Round(w2s.x)
+        local sy = math.Round(w2s.y)
     cam.End3D()
 
     local ss = ScreenScale(1)

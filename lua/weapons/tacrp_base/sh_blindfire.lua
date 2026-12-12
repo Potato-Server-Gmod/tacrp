@@ -1,15 +1,16 @@
-function SWEP:GetMuzzleOrigin()
-    if !IsValid(self:GetOwner()) then
+function SWEP:GetMuzzleOrigin(eyepos)
+    local owner = self:GetOwner()
+    if not owner:IsValid() then
         return self:GetPos()
     end
-    if self:GetOwner():IsNPC() then
-        return SERVER and self:GetOwner():GetShootPos() or self:GetOwner():EyePos()
+    if owner:IsNPC() then
+        return SERVER and owner:GetShootPos() or owner:EyePos()
     end
 
-    local pos = self:GetOwner():EyePos()
+    local pos = eyepos or owner:EyePos()
 
     if self:GetBlindFire() then
-        local eyeang = self:GetOwner():EyeAngles()
+        local eyeang = owner:EyeAngles()
 
         local testpos = pos + eyeang:Up() * 24
 
@@ -20,25 +21,16 @@ function SWEP:GetMuzzleOrigin()
         local tr = util.TraceLine({
             start = pos,
             endpos = testpos,
-            filter = self:GetOwner()
+            filter = owner
         })
 
         pos = tr.HitPos
     end
 
     local offset = self:GetValue("ShootOffset")
-
-    if offset.x != 0 then
-        pos = pos + self:GetOwner():GetRight() * offset.x
-    end
-
-    if offset.y != 0 then
-        pos = pos + self:GetOwner():GetForward() * offset.y
-    end
-
-    if offset.z != 0 then
-        pos = pos + self:GetOwner():GetUp() * offset.z
-    end
+    pos = pos + owner:GetRight() * offset.x
+    pos = pos + owner:GetForward() * offset.y
+    pos = pos + owner:GetUp() * offset.z
 
     return pos
 end
@@ -220,16 +212,13 @@ function SWEP:SetBlindFireMode(mode)
         mode = 0
     end
 
-    -- Disabled for Workshop policy compliance
-    if mode == TacRP.BLINDFIRE_KYS then
+    if mode == TacRP.BLINDFIRE_KYS and !TacRP.AllowSelfShoot then
         mode = 0
     end
 
     self:SetBlindFire(bfmode[mode][1])
     self:SetBlindFireLeft(bfmode[mode][2])
     self:SetBlindFireRight(bfmode[mode][3])
-
-    self:SetCharge(false)
 end
 
 function SWEP:CheckBlindFire(suicide)
@@ -253,7 +242,6 @@ function SWEP:ToggleBlindFire(bf)
     if diff then
         self:ToggleCustomize(false)
         self:ScopeToggle(0)
-        self:SetBlindFireFinishTime(CurTime() + (bf == TacRP.BLINDFIRE_KYS and 1 or 0.3))
     end
 
     self:SetBlindFireMode(bf)
@@ -265,7 +253,7 @@ function SWEP:ToggleBlindFire(bf)
     end
 
     if diff then
-        if self:StillWaiting(true) then
+        if self:StillWaiting() then
             self:IdleAtEndOfAnimation()
         else
             self:Idle()
@@ -282,9 +270,8 @@ function SWEP:ThinkBlindFire()
             self:ToggleBlindFire(TacRP.BLINDFIRE_LEFT)
         elseif self:GetOwner():KeyDown(IN_MOVERIGHT) and !self:GetOwner():KeyDown(IN_MOVELEFT)  then
             self:ToggleBlindFire(TacRP.BLINDFIRE_RIGHT)
-        -- Disabled for Workshop policy compliance
-        --elseif self:GetOwner():KeyDown(IN_SPEED) and self:GetOwner():KeyDown(IN_WALK) and !tobool(self:GetOwner():GetInfo("tacrp_idunwannadie")) then
-        --    self:ToggleBlindFire(TacRP.BLINDFIRE_KYS)
+        elseif self:GetOwner():KeyDown(IN_SPEED) and self:GetOwner():KeyDown(IN_WALK) and TacRP.AllowSelfShoot then
+            self:ToggleBlindFire(TacRP.BLINDFIRE_KYS)
         elseif self:GetOwner():KeyDown(IN_BACK) then
             self:ToggleBlindFire(TacRP.BLINDFIRE_NONE)
         end

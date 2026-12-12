@@ -7,7 +7,7 @@ if !TTT2 then
 
         local panellist = vgui.Create("DPanelList", dtabs)
         panellist:StretchToParent(0,0,padding,0)
-        panellist:EnableVerticalScrollbar(true)
+        panellist:EnableVerticalScrollbar()
         panellist:SetPadding(10)
         panellist:SetSpacing(10)
 
@@ -154,7 +154,7 @@ hook.Add("TTTRenderEntityInfo", "TacRP_TTT", function(tData)
             local attName = v.Installed
             local attTbl = TacRP.GetAttTable(attName)
             if attTbl and v.PrintName and attTbl.PrintName then
-                local printName = TacRP:GetAttName(attName)
+                local printName = TacRP.GetAttName(attName)
                 tData:AddDescriptionLine(printName, nil, {attTbl.Icon})
             end
         end

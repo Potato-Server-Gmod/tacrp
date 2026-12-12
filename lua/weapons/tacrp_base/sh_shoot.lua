@@ -1,12 +1,19 @@
-function SWEP:StillWaiting(cust, reload, rightgun)
-    if !rightgun and self:GetNextPrimaryFire() > CurTime() then return true end
-    if rightgun and self:GetNextSecondaryFire() > CurTime() then return true end
-    if self:GetAnimLockTime() > CurTime() then return true end
-    // For DualAkimbo, still block on reload (AnimLockTime skip above would otherwise allow shooting during reload)
-    if dualPrimary and self:GetReloading() then return true end
-    if !cust and self:GetBlindFireFinishTime() > CurTime() then return true end
-    if !cust and self:GetCustomize() then return true end
+-- states you DEFINITELY would not want to do anything else in
+function SWEP:StillWaitingSuper()
+    if self:GetHolsterTime() ~= 0 then return true end
+    if self:GetCustomize() then return true end
     if self:GetPrimedGrenade() then return true end
+
+    return false
+end
+
+function SWEP:StillWaiting()
+    if self:StillWaitingSuper() then return true end
+    local ct = CurTime()
+    if self:A_GetNextFire( false ) > ct then return true end
+    if self:A_GetNextFire( true ) > ct then return true end
+    if self:GetNextMeleeTime() > ct then return true end
+    if self:GetAnimLockTime() > ct then return true end
 
     return false
 end
@@ -35,527 +42,6 @@ local function anglerotate(main, off)
     main:RotateAroundAxis(forward, off.r)
 
     return main
-end
-
-function SWEP:PrimaryAttack()
-    if self:GetOwner():IsNPC() then
-        self:NPC_PrimaryAttack()
-        return
-    end
-
-    // One-Button Akimbo dispatch.
-    if self:IsOneButtonAkimbo() and !(self:GetValue("Melee") and self:GetOwner():KeyDown(IN_USE)) then
-        local cfm = self:GetCurrentFiremode()
-        local aps = self:GetValue("AmmoPerShot")
-        if cfm == 2 then
-            // Full-auto: if left is empty but right has ammo, fire right alone.
-            if self:Clip1() < aps and self:Clip2() >= aps then
-                self:SecondaryShoot()
-                return
-            end
-        elseif self:GetBurstCount() == 0 and self:GetBurstCount2() == 0 then
-            // Semi/burst: alternate between clicks (but not within a burst).
-            local fireRight = self:GetOBANextRight()
-            if fireRight and self:Clip2() < aps and self:Clip1() >= aps then
-                fireRight = false
-            elseif !fireRight and self:Clip1() < aps and self:Clip2() >= aps then
-                fireRight = true
-            end
-            if fireRight then
-                self:SetOBANextRight(false)
-                self:SecondaryShoot()
-                return
-            elseif self:Clip1() >= aps then
-                self:SetOBANextRight(true)
-            end
-        end
-    end
-
-    if self:GetValue("Melee") and self:GetOwner():KeyDown(IN_USE) and !(self:GetValue("RunawayBurst") and self:GetBurstCount() > 0) then
-        -- self.Primary.Automatic = false
-        self:SetSafe(false)
-        self:Melee()
-        return
-    end
-
-    -- if self:GetJammed() then return end
-    if self:GetCurrentFiremode() < 0 and self:GetBurstCount() >= -self:GetCurrentFiremode() then return end
-
-    if self:GetReloading() and self:GetValue("ShotgunReload") then
-        if TacRP.ConVars["reload_sg_cancel"]:GetBool() and !self:GetValue("ShotgunFullCancel") then
-            self:CancelReload(false)
-            self:Idle()
-        else
-            self:CancelReload(true)
-        end
-    end
-
-    if self:SprintLock(true) then return end
-    if DarkRP and self:GetNWBool("TacRP_PoliceBiocode") and !self:GetOwner():isCP() then return end
-    if self:GetSafe() and !self:GetReloading() then self:ToggleSafety(false) return end
-    if self:StillWaiting(nil, nil, false) then return end
-
-    if self:GetValue("RequireLockOn") and !(IsValid(self:GetLockOnEntity()) and CurTime() > self:GetLockOnStartTime() + self:GetValue("LockOnTime")) then return end
-
-    if self:Clip1() < self:GetValue("AmmoPerShot") or self:GetJammed() then
-        local ret = self:RunHook("Hook_PreDryfire")
-        if ret != true then
-            self.Primary.Automatic = false
-            if self:GetValue("DualAkimbo") then
-                // Don't play dryfire animation while the other gun is cooling
-                local coolingTime = 0.5
-                local rightCooling = self.LastSecondaryFireTime and CurTime() - self.LastSecondaryFireTime < coolingTime
-                if !rightCooling then
-                    local rightEmpty = self:Clip2() < self:GetValue("AmmoPerShot")
-                    if rightEmpty then
-                        // Both guns empty - use standard dryfire
-                        if self:GetBlindFire() then
-                            self:PlayAnimation("blind_dryfire")
-                        else
-                            self:PlayAnimation("dryfire")
-                        end
-                    elseif self:HasSequence("dryfire_left") then
-                        // Only left gun empty, right has ammo - use partial dryfire if available
-                        self:PlayAnimation("dryfire_left")
-                    end
-                    // If no partial dryfire animation, skip animation (just play sound)
-                end
-            else
-                if self:GetBlindFire() then
-                    self:PlayAnimation("blind_dryfire")
-                else
-                    self:PlayAnimation("dryfire")
-                end
-            end
-            self:EmitSound(self:GetValue("Sound_DryFire"), 75, 100, 1, CHAN_ITEM)
-            self:SetBurstCount(0)
-            self:SetNextPrimaryFire(CurTime() + 0.2)
-            self:RunHook("Hook_PostDryfire")
-            return
-        end
-    end
-
-    if util.SharedRandom("tacRP_shootChance", 0, 1) <= self:GetJamChance(false) then
-        local ret = self:RunHook("Hook_PreJam")
-        if ret != true then
-            if self:GetBurstCount() == 0 then
-                self.Primary.Automatic = false
-            end
-            if self:GetBlindFire() then
-                self:PlayAnimation("blind_dryfire")
-            else
-                self:PlayAnimation("dryfire")
-            end
-            self:EmitSound(self:GetValue("Sound_Jam"), 75, 100, 1, CHAN_ITEM)
-            self:SetBurstCount(0)
-            self:SetPatternCount(0)
-            self:SetNextPrimaryFire(CurTime() + self:GetValue("JamWaitTime"))
-            // For DualAkimbo, don't block secondary fire on primary jam
-            if !self:GetValue("DualAkimbo") then
-                self:SetNextSecondaryFire(CurTime() + self:GetValue("JamWaitTime"))
-            end
-            if self:GetValue("JamTakesRound") then
-                self:TakePrimaryAmmo(self:GetValue("AmmoPerShot"))
-            end
-            if self:Clip1() > 0 and !self:GetValue("JamSkipFix") then
-                self:SetJammed(true)
-            end
-            self:RunHook("Hook_PostJam")
-            return
-        end
-    end
-
-    self:SetBaseSettings()
-
-    local stop = self:RunHook("Hook_PreShoot")
-    if stop then return end
-
-    local seq = "fire"
-
-    local idle = true
-
-    local mult = self:GetValue("ShootTimeMult")
-
-    if self:GetValue("LastShot") and self:Clip1() == self:GetValue("AmmoPerShot") then
-        seq = self:TranslateSequence("lastshot")
-        idle = false
-    end
-
-    if self:GetBlindFire() then
-        seq = "blind_" .. seq
-    end
-
-    if self:GetValue("Akimbo") and !self:GetBlindFire() then
-        if self:GetValue("DualAkimbo") then
-            // DualAkimbo: PrimaryAttack always fires left gun
-            local aps = self:GetValue("AmmoPerShot")
-            local rightEmpty = self:Clip2() == 0
-            local coolingTime = 0.5
-            local rightJustFired = self.LastSecondaryFireTime and CurTime() - self.LastSecondaryFireTime < coolingTime
-            local leftLastShot = self:Clip1() == aps
-
-            // Check if right gun fired recently - use shoot_both if so
-            local simultaneousLeeway = 0.05
-            local rightFiredRecently = self.LastSecondaryFireTime and CurTime() - self.LastSecondaryFireTime < simultaneousLeeway
-
-            if rightFiredRecently and self:HasSequence("shoot_both") then
-                // Both guns firing nearly simultaneously
-                // Check for last shot variants
-                local rightNowEmpty = self:Clip2() == 0  // Right already fired, check if it's now empty
-                if leftLastShot and rightNowEmpty and self:HasSequence("shoot_both_lastshot") then
-                    seq = "shoot_both_lastshot"
-                    idle = false
-                elseif leftLastShot and self:HasSequence("shoot_both_left_lastshot") then
-                    seq = "shoot_both_left_lastshot"
-                    idle = false
-                elseif rightNowEmpty and self:HasSequence("shoot_both_right_lastshot") then
-                    seq = "shoot_both_right_lastshot"
-                    idle = false
-                else
-                    seq = "shoot_both"
-                end
-            elseif leftLastShot and self:GetValue("LastShot") then
-                // This shot empties the left gun
-                if rightEmpty then
-                    // Both guns will be empty - lastshot
-                    seq = "shoot_left_lastshot"
-                else
-                    // Only left gun empty, right still has ammo - second_2_lastshot
-                    seq = "shoot_left_second_2_lastshot"
-                end
-                idle = false
-            elseif rightEmpty and self:HasSequence("shoot_left_second_empty") then
-                // Right gun empty (slide locked), left gun still has ammo
-                seq = "shoot_left_second_empty"
-            elseif rightJustFired and !self.RightCoolingShown and self:HasSequence("shoot_left_cooling") then
-                // Right gun just fired (slide cycling/cooling down) - only show once per shot
-                seq = "shoot_left_cooling"
-                self.RightCoolingShown = true
-            elseif self:HasSequence("shoot_left-1") then
-                seq = "shoot_left-1"
-            else
-                seq = "shoot_left"
-            end
-        elseif self:GetNthShot() % 2 == 0 then
-            seq = "shoot_left"
-        else
-            seq = "shoot_right"
-        end
-
-        if !self:GetValue("DualAkimbo") and self:GetValue("LastShot") then
-            if self:Clip1() == self:GetValue("AmmoPerShot") then
-                seq = seq .. "_lastshot"
-            elseif self:Clip1() == self:GetValue("AmmoPerShot") * 2 then
-                seq = seq .. "_second_2_lastshot"
-            end
-        end
-    end
-
-    local prociron = self:DoProceduralIrons()
-    if self:GetScopeLevel() > 0 and (prociron or self:HasSequence(seq .. "_iron")) and !self:GetPeeking() then
-        if prociron then
-            if self:GetValue("LastShot") and self:Clip1() == self:GetValue("AmmoPerShot") then
-                self:PlayAnimation(self:TranslateSequence("dryfire"), mult, false)
-            end
-            self:SetLastProceduralFireTime(CurTime())
-        else
-            self:PlayAnimation(seq .. "_iron", mult, false, idle)
-        end
-    elseif self:HasSequence(seq .. "1") then
-        local seq1 = seq .. "1"
-        if !self:GetInBipod() and (self:GetScopeLevel() < 1 or self:GetPeeking()) then
-            seq1 = seq .. tostring(self:GetBurstCount() + 1)
-        end
-
-        if self:HasSequence(seq1) then
-            self:PlayAnimation(seq1, mult, false, idle)
-        elseif self:GetScopeLevel() < 1 or self:GetPeeking() then
-            for i = self:GetBurstCount() + 1, 1, -1 do
-                local seq2 = seq .. tostring(i)
-                if self:HasSequence(seq2) then
-                    self:PlayAnimation(seq2, mult, false, idle)
-                    break
-                end
-            end
-        end
-    else
-        self:PlayAnimation(seq, mult, false, idle)
-    end
-
-    self:GetOwner():DoCustomAnimEvent(PLAYERANIMEVENT_ATTACK_PRIMARY, 0)
-
-    local pvar = self:GetValue("ShootPitchVariance")
-
-    local sshoot = self:GetValue("Sound_Shoot")
-
-    if self:GetValue("Silencer") then
-        sshoot = self:GetValue("Sound_Shoot_Silenced")
-    end
-
-    if istable(sshoot) then
-        sshoot = table.Random(sshoot)
-    end
-
-    if self:GetValue("Sound_ShootAdd") then
-        self:EmitSound(self:GetValue("Sound_ShootAdd"), self:GetValue("Vol_Shoot"), self:GetValue("Pitch_Shoot") + util.SharedRandom("TacRP_sshoot", -pvar, pvar), self:GetValue("Loudness_Shoot"), CHAN_BODY)
-    end
-
-    -- if we die from suicide, EmitSound will not play, so do this instead
-    if self:GetBlindFireMode() == TacRP.BLINDFIRE_KYS then
-        if SERVER then
-            sound.Play(sshoot, self:GetMuzzleOrigin(), self:GetValue("Vol_Shoot"), self:GetValue("Pitch_Shoot") + util.SharedRandom("TacRP_sshoot", -pvar, pvar), self:GetValue("Loudness_Shoot"))
-        end
-    else
-        self:EmitSound(sshoot, self:GetValue("Vol_Shoot"), self:GetValue("Pitch_Shoot") + util.SharedRandom("TacRP_sshoot", -pvar, pvar), self:GetValue("Loudness_Shoot"), CHAN_WEAPON)
-    end
-
-    local delay = 60 / self:GetRPM()
-    -- local delay = 60 / self:GetRPM()
-
-    local curatt = self:GetNextPrimaryFire()
-    local diff = CurTime() - curatt
-
-    if diff > engine.TickInterval() or diff < 0 then
-        curatt = CurTime()
-    end
-
-    self:SetNthShot(self:GetNthShot() + 1)
-    self.LastPrimaryFireTime = CurTime()
-    self.LeftCoolingShown = false  // Reset so right gun can show cooling animation for this shot
-
-    local ejectdelay = self:GetValue("EjectDelay")
-    // For DualAkimbo, force left side effects (forceRight = false)
-    // Note: Can't use "DualAkimbo and false or nil" because "false or nil" evaluates to nil in Lua
-    local forceRight = nil
-    if self:GetValue("DualAkimbo") then
-        forceRight = false
-        self:SetLastFiredRight(false)
-    end
-    if ejectdelay == 0 then
-        self:DoEject(nil, forceRight)
-    else
-        self:SetTimer(ejectdelay, function()
-            self:DoEject(nil, forceRight)
-        end)
-    end
-
-    self:DoEffects(nil, forceRight)
-
-    if self:GetValue("EffectsDoubled") then
-        -- self:SetNthShot(self:GetNthShot() + 1)
-        self:DoEffects(true, forceRight)
-        if ejectdelay == 0 then
-            self:DoEject(true, forceRight)
-        else
-            self:SetTimer(ejectdelay, function()
-                self:DoEject(true, forceRight)
-            end)
-        end
-        -- self:SetNthShot(self:GetNthShot() - 1)
-    end
-
-    local num = self:GetValue("Num")
-    local fixed_spread = self:IsShotgun() and TacRP.ConVars["fixedspread"]:GetBool()
-    local pellet_spread = self:IsShotgun() and self:GetValue("ShotgunPelletSpread") > 0 and TacRP.ConVars["pelletspread"]:GetBool()
-
-    local spread = self:GetSpread()
-
-    local dir = self:GetShootDir()
-
-    local tr = self:GetValue("TracerNum")
-
-    local shootent = self:GetValue("ShootEnt")
-
-    if IsFirstTimePredicted() then
-
-        local hitscan = !TacRP.ConVars["physbullet"]:GetBool()
-
-        local dist = 100000
-
-        -- If the bullet is going to hit something very close in front, use hitscan bullets instead
-        -- This uses the aim direction without random spread, which may result in hitscan bullets in distances where it shouldn't be.
-        if !hitscan and (game.SinglePlayer() or !TacRP.ConVars["client_damage"]:GetBool()) then
-            dist = math.max(self:GetValue("MuzzleVelocity"), 15000) * engine.TickInterval()
-                    * game.GetTimeScale()
-                    * (num == 1 and 2 or 1) * (game.IsDedicated() and 1 or 2)
-            local threshold = dir:Forward() * dist
-            local inst_tr = util.TraceLine({
-                start = self:GetMuzzleOrigin(),
-                endpos = self:GetMuzzleOrigin() + threshold,
-                mask = MASK_SHOT,
-                filter = {self:GetOwner(), self:GetOwner():GetVehicle(), self},
-            })
-            if inst_tr.Hit and !inst_tr.HitSky then
-                hitscan = true
-            end
-            -- debugoverlay.Line(self:GetMuzzleOrigin(), self:GetMuzzleOrigin() + threshold, 2, hitscan and Color(255, 0, 255) or Color(255, 255, 255))
-        end
-
-        -- Firebullets already does this so this is just placebo
-        -- self:GetOwner():LagCompensation(true)
-
-        if shootent or !hitscan or fixed_spread then
-            local d = math.random() -- self:GetNthShot() / self:GetCapacity()
-            for i = 1, num do
-                local new_dir = Angle(dir)
-                if fixed_spread then
-                    local sgp_x, sgp_y = self:GetShotgunPattern(i, d)
-                    // new_dir:Add(Angle(sgp_x, sgp_y, 0) * 36 * 1.4142135623730)
-                    new_dir = anglerotate(new_dir, Angle(sgp_x, sgp_y, 0) * 36 * 1.4142135623730)
-                    if pellet_spread then
-                        // new_dir:Add(self:RandomSpread(self:GetValue("ShotgunPelletSpread"), i))
-                        new_dir = anglerotate(new_dir, self:RandomSpread(self:GetValue("ShotgunPelletSpread"), i))
-                    end
-                else
-                    // new_dir:Add(self:RandomSpread(spread, i))
-                    new_dir = anglerotate(new_dir, self:RandomSpread(spread, i))
-                end
-
-                if shootent then
-                    self:ShootRocket(new_dir)
-                elseif hitscan then
-                    self:GetOwner():FireBullets({
-                        Damage = self:GetValue("Damage_Max"),
-                        Force = 8,
-                        Tracer = tr,
-                        TracerName = "tacrp_tracer",
-                        Num = 1,
-                        Dir = new_dir:Forward(),
-                        Src = self:GetMuzzleOrigin(),
-                        Spread = Vector(),
-                        IgnoreEntity = self:GetOwner():GetVehicle(),
-                        Distance = dist,
-                        HullSize = (self:IsShotgun() and i % 2 == 0) and TacRP.ShotgunHullSize or 0,
-                        Callback = function(att, btr, dmg)
-                            local range = (btr.HitPos - btr.StartPos):Length()
-
-                            self:AfterShotFunction(btr, dmg, range, self:GetValue("Penetration"), {})
-                            -- if SERVER then
-                            --     debugoverlay.Cross(btr.HitPos, 4, 5, Color(255, 0, 0), false)
-                            -- else
-                            --     debugoverlay.Cross(btr.HitPos, 4, 5, Color(255, 255, 255), false)
-                            -- end
-                        end
-                    })
-                else
-                    TacRP:ShootPhysBullet(self, self:GetMuzzleOrigin(), new_dir:Forward() * self:GetValue("MuzzleVelocity"),
-                            {HullSize = (self:IsShotgun() and i % 2 == 0) and TacRP.ShotgunHullSize or 0,})
-                end
-            end
-        else
-            local new_dir = Angle(dir)
-            local new_spread = spread
-            -- if pellet_spread then
-            --     new_spread = self:GetValue("ShotgunPelletSpread")
-            --     new_dir:Add(self:RandomSpread(spread, 0))
-            -- end
-
-            -- Try to use Num in FireBullets if at all possible, as this is more performant and better for damage calc compatibility
-            -- Also it generates nice big numbers in various hit number addons instead of a buncha small ones.
-            self:GetOwner():FireBullets({
-                Damage = self:GetValue("Damage_Max"),
-                Force = 8,
-                Tracer = tr,
-                TracerName = "tacrp_tracer",
-                Num = num,
-                Dir = new_dir:Forward(),
-                Src = self:GetMuzzleOrigin(),
-                Spread = Vector(new_spread, new_spread, 0),
-                IgnoreEntity = self:GetOwner():GetVehicle(),
-                Distance = dist,
-                Callback = function(att, btr, dmg)
-                    local range = (btr.HitPos - btr.StartPos):Length()
-
-                    if IsValid(btr.Entity) and (!game.SinglePlayer() and TacRP.ConVars["client_damage"]:GetBool()) then
-                        if CLIENT then
-                            net.Start("tacrp_clientdamage")
-                                net.WriteEntity(self)
-                                net.WriteEntity(btr.Entity)
-                                net.WriteVector(btr.Normal)
-                                net.WriteVector(btr.Entity:WorldToLocal(btr.HitPos))
-                                net.WriteUInt(btr.HitGroup, 8)
-                                net.WriteFloat(range)
-                                net.WriteFloat(self:GetValue("Penetration"))
-                                net.WriteUInt(0, 4)
-                            net.SendToServer()
-                        else
-                            self:AfterShotFunction(btr, dmg, range, self:GetValue("Penetration"), {[btr.Entity] = true})
-                        end
-                    else
-                        self:AfterShotFunction(btr, dmg, range, self:GetValue("Penetration"), {})
-                    end
-
-                    if SERVER then
-                        debugoverlay.Cross(btr.HitPos, 4, 5, Color(255, 0, 0), false)
-                    else
-                        debugoverlay.Cross(btr.HitPos, 4, 5, Color(255, 255, 255), false)
-
-                    end
-                end
-            })
-        end
-
-        -- self:GetOwner():LagCompensation(false)
-    end
-
-    self:ApplyRecoil()
-
-    self:SetNextPrimaryFire(curatt + delay)
-    self:TakePrimaryAmmo(self:GetValue("AmmoPerShot"))
-
-    self:SetBurstCount(self:GetBurstCount() + 1)
-    self:SetPatternCount(self:GetPatternCount() + 1)
-    self:DoBulletBodygroups()
-
-    if self:Clip1() == 0 then self.Primary.Automatic = false end
-
-    -- FireBullets won't hit ourselves. Apply damage directly!
-    if SERVER and self:GetBlindFireMode() == TacRP.BLINDFIRE_KYS and !self:GetValue("ShootEnt") then
-        timer.Simple(0, function()
-            if !IsValid(self) or !IsValid(self:GetOwner()) then return end
-            local damage = DamageInfo()
-            damage:SetAttacker(self:GetOwner())
-            damage:SetInflictor(self)
-            damage:SetDamage(self:GetValue("Damage_Max") * self:GetValue("Num") * self:GetConfigDamageMultiplier())
-            damage:SetDamageType(self:GetValue("DamageType") or self:IsShotgun() and DMG_BUCKSHOT or DMG_BULLET)
-            damage:SetDamagePosition(self:GetMuzzleOrigin())
-            damage:SetDamageForce(dir:Forward() * self:GetValue("Num"))
-
-            damage:ScaleDamage(self:GetBodyDamageMultipliers()[HITGROUP_HEAD])
-            -- self:GetOwner():SetLastHitGroup(HITGROUP_HEAD)
-
-            self:GetOwner():TakeDamageInfo(damage)
-        end)
-    end
-
-    if CLIENT and self:GetOwner() == LocalPlayer() then
-        self:DoMuzzleLight()
-    elseif game.SinglePlayer() then
-        self:CallOnClient("DoMuzzleLight")
-    end
-
-    self:SetCharge(false)
-
-    // One-Button Akimbo full-auto: fire the right gun alongside the left.
-    // Delay its shoot sound by one tick so the two shots sound distinct rather than as one doubled echo.
-    if self:IsOneButtonAkimbo() and self:GetCurrentFiremode() == 2
-            and self:Clip2() >= self:GetValue("AmmoPerShot") then
-        self.OBA_DelayShootSound = true
-        self:SecondaryShoot()
-        self.OBA_DelayShootSound = nil
-    end
-
-    -- Troll
-    if self:GetBurstCount() >= 8 and TacRP.ShouldWeFunny(true) and (self.NextTroll or 0) < CurTime() and math.random() <= 0.02 then
-        timer.Simple(math.Rand(0, 0.25), function()
-            if IsValid(self) then
-                self:EmitSound("tacrp/discord-notification.wav", nil, 100, math.Rand(0.1, 0.5), CHAN_BODY)
-            end
-        end)
-        self.NextTroll = CurTime() + 180
-    end
-
-    self:RunHook("Hook_PostShoot")
 end
 
 local rings = {1, 9, 24, 45}
@@ -886,16 +372,17 @@ function SWEP:GetSpread(baseline)
 end
 
 local type_to_cvar = {
-    ["2Magnum Pistol"] = "mult_damage_magnum",
-    ["7Sniper Rifle"] = "mult_damage_sniper",
-    -- ["5Shotgun"] = "mult_damage_shotgun",
+    ["Magnum Pistol"] = "mult_damage_magnum",
+    ["Sniper Rifle"] = "mult_damage_sniper",
+    -- ["Shotgun"] = "mult_damage_shotgun",
 
-    ["6Launcher"] = "",
-    ["7Special Weapon"] = "",
-    ["8Melee Weapon"] = "",
-    ["9Equipment"] = "",
-    ["9Throwable"] = "",
+    ["Launcher"] = "",
+    ["Special Weapon"] = "",
+    ["Melee Weapon"] = "",
+    ["Equipment"] = "",
+    ["Throwable"] = "",
 }
+
 function SWEP:GetConfigDamageMultiplier()
     if self:IsShotgun() then
         return TacRP.ConVars["mult_damage_shotgun"]:GetFloat()
@@ -972,7 +459,6 @@ function SWEP:IsShotgun(base)
 end
 
 function SWEP:GetJamChance(base)
-	
     local valfunc = base and self.GetBaseValue or self.GetValue
     local factor = valfunc(self, "JamFactor")
     if factor <= 0 or !TacRP.ConVars["can_jam"]:GetBool() then return 0 end
@@ -995,8 +481,6 @@ function SWEP:GetRPM(base, fm)
     return rpm
 end
 
-// Returns effective RPM for stat calculations
-// DualAkimbo weapons have double the effective fire rate since both guns fire independently
 function SWEP:GetEffectiveRPM(base, fm)
     local rpm = self:GetRPM(base, fm)
     local valfunc = base and self.GetBaseValue or self.GetValue
@@ -1006,417 +490,704 @@ function SWEP:GetEffectiveRPM(base, fm)
     return rpm
 end
 
-// =====================================
-// DualAkimbo Secondary Shooting System
-// =====================================
+-- fesiug's rewrites
+local TICK_INTERVAL = engine.TickInterval()
+local SINGLEPLAYER = game.SinglePlayer()
 
-function SWEP:GetCapacity2()
-    return self:GetValue("ClipSize2")
+function SWEP:PlayShootSound(force_pos)
+    local pvar = self:GetValue("ShootPitchVariance")
+    local sshoot = self:GetValue("Silencer") and self:GetValue("Sound_Shoot_Silenced") or self:GetValue("Sound_Shoot")
+    if istable(sshoot) then
+        sshoot = table.Random(sshoot)
+    end
+    local volume = self:GetValue("Vol_Shoot")
+    local pitch = self:GetValue("Pitch_Shoot") + util.SharedRandom("TacRP_sshoot", -pvar, pvar)
+    local loudness = self:GetValue("Loudness_Shoot")
+
+    local sshoot_add = self:GetValue("Sound_ShootAdd")
+    if sshoot_add then
+        if force_pos then
+            EmitSound(sshoot_add, force_pos, 0, CHAN_BODY, loudness, volume, 0, pitch)
+        else
+            self:EmitSound(
+                sshoot_add,
+                volume,
+                pitch,
+                loudness,
+                CHAN_BODY
+            )
+        end
+    end
+    if force_pos then
+        EmitSound(sshoot, force_pos, 0, CHAN_WEAPON, loudness, volume, 0, pitch)
+    else
+        self:EmitSound(
+            sshoot,
+            volume,
+            pitch,
+            loudness,
+            CHAN_WEAPON
+        )
+    end
 end
 
-function SWEP:TakeSecondaryAmmo(amt)
-    self:SetClip2(math.max(self:Clip2() - amt, 0))
+local CLOSE_SIMULT = 0.05
+local CLOSE_RECENT = 0.5
+local LEFT, RIGHT = false, true
+
+local anim_akimbo = {
+    ["normal"] = {
+        [RIGHT] = "shoot_right",
+        [LEFT] = "shoot_left",
+    },
+    ["this_last"] = {
+        [RIGHT] = "shoot_right_second_2_lastshot",
+        [LEFT] = "shoot_left_second_2_lastshot",
+    },
+    ["this_last_other_empty"] = {
+        [RIGHT] = "shoot_right_lastshot",
+        [LEFT] = "shoot_left_lastshot",
+    },
+    ["this_normal_other_empty"] = {
+        [RIGHT] = "shoot_right_second_empty",
+        [LEFT] = "shoot_left_second_empty",
+    },
+    ["this_normal_other_recent"] = {
+        [RIGHT] = "shoot_right_cooling",
+        [LEFT] = "shoot_left_cooling",
+    },
+    -- simulataneous
+    ["both"] = {
+        [RIGHT] = "shoot_both",
+        [LEFT] = "shoot_both",
+    },
+    ["both_empty"] = {
+        [RIGHT] = "shoot_both_lastshot",
+        [LEFT] = "shoot_both_lastshot",
+    },
+    ["both_this_empty"] = {
+        [RIGHT] = "shoot_both_right_lastshot",
+        [LEFT] = "shoot_both_left_lastshot",
+    },
+    -- dryfire
+    ["dryfire"] = {
+        [RIGHT] = "dryfire_right",
+        [LEFT] = "dryfire_left",
+    },
+    ["dryfire_both"] = {
+        [RIGHT] = "dryfire",
+        [LEFT] = "dryfire",
+    },
+}
+
+function SWEP:PlayShootAnim( gun2 )
+    local seq = "fire"
+    local idle = true
+    local mult = self:GetValue("ShootTimeMult")
+    local ct = CurTime()
+
+    if self:GetValue("DualAkimbo") then
+        local ammo_per_shot = self:GetValue("AmmoPerShot")
+        local empty_other = self:A_GetClip( not gun2 ) < ammo_per_shot
+        local empty_current = self:A_GetClip( gun2 ) <= ammo_per_shot
+
+        if ct - self:A_GetLastShot( not gun2 ) < CLOSE_SIMULT then -- opposite gun fired simulataneously
+            if empty_current and empty_other then -- were dry
+                seq = anim_akimbo["both_empty"][gun2]
+            elseif empty_current then -- im dry
+                seq = anim_akimbo["both_this_empty"][gun2]
+            else
+                seq = anim_akimbo["both"][gun2]
+            end
+
+        elseif empty_current and empty_other then -- this gun fired its last shot and now both guns are empty
+            seq = anim_akimbo["this_last_other_empty"][gun2]
+        elseif empty_current then -- this gun just fired it's last shot
+            seq = anim_akimbo["this_last"][gun2]
+        elseif empty_other then -- opposite gun is empty while we are firing
+            seq = anim_akimbo["this_normal_other_empty"][gun2]
+        elseif ct - self:A_GetLastShot( not gun2 ) < CLOSE_RECENT then -- opposite gun was fired recently
+            seq = anim_akimbo["this_normal_other_recent"][gun2]
+        else
+            seq = anim_akimbo["normal"][gun2]
+        end
+        self:PlayAnimation(seq, mult, false, idle)
+        return
+    end
+
+    if self:GetValue("Akimbo") then
+        if self:GetNthShot() % 2 == 0 then
+            seq = "shoot_left"
+        else
+            seq = "shoot_right"
+        end
+        self:PlayAnimation(seq, mult, false, idle)
+        return
+    end
+
+    if self:GetValue("LastShot") and self:Clip1() == self:GetValue("AmmoPerShot") then
+        seq = self:TranslateSequence("lastshot")
+        idle = false
+    end
+
+    if self:GetBlindFire() then
+        seq = "blind_" .. seq
+    end
+
+    local procedural_iron = self:DoProceduralIrons()
+    if self:GetScopeLevel() ~= 0 and not self:GetPeeking() then
+        if procedural_iron then
+            if self:GetValue("LastShot") and self:Clip1() == self:GetValue("AmmoPerShot") then
+                self:PlayAnimation( self:TranslateSequence("dryfire"), mult, false )
+            end
+            if SINGLEPLAYER then
+                self:CallOnClient("SetLastProceduralFireTime", UnPredictedCurTime())
+            elseif IsFirstTimePredicted() then
+                self:SetLastProceduralFireTime(UnPredictedCurTime())
+            end
+            return
+        elseif self:HasSequence(seq .. "_iron") then
+            self:PlayAnimation(seq .. "_iron", mult, false, idle)
+            return
+        end
+    end
+
+    local best_seq = seq .. 1
+    if not self:InBipod() and (self:GetScopeLevel() == 0 or self:GetPeeking()) then
+        best_seq = seq .. self:A_GetBurstCount(gun2)+1
+    end
+    best_seq = self:TranslateSequence(best_seq)
+    if not self:HasSequence(best_seq) then
+        best_seq = nil
+        for i=1, self:A_GetBurstCount(gun2) do
+            local test_seq = seq .. i
+            test_seq = self:TranslateSequence(test_seq)
+            if self:HasSequence(test_seq) then
+                best_seq = test_seq
+            else
+                break
+            end
+        end
+    end
+    if best_seq then
+        self:PlayAnimation( best_seq, mult, false, idle )
+        return
+    end
+
+    self:PlayAnimation(seq, mult, false, idle)
 end
 
-// Secondary attack for right gun in DualAkimbo mode
-function SWEP:SecondaryShoot()
-    if self:GetOwner():IsNPC() then return end
+function SWEP:GetMaxBurst()
+    local cfm = self:GetCurrentFiremode()
+    if cfm == 1 then
+        return 1
+    elseif cfm == 2 then
+        return math.huge
+    else
+        return -cfm
+    end
+end
 
-    if self:GetReloading() and self:Clip2() < self:GetValue("AmmoPerShot") then return end
+function SWEP:IsOneButtonAkimbo()
+    return TacRP.ConVars["onebutton_akimbo"]:GetBool() or self:GetOwner():GetInfoNum("tacrp_onebutton_akimbo_client", 0) != 0
+end
 
-    if self:GetValue("Melee") and self:GetOwner():KeyDown(IN_USE) and !(self:GetValue("RunawayBurst") and self:GetBurstCount2() > 0) then
-        self:SetSafe(false)
+-- these functions are called at the whim at the engine and so i won't deal with them
+function SWEP:PrimaryAttack()
+    if self:GetOwner():IsNPC() then self:NPC_PrimaryAttack() end
+end
+function SWEP:SecondaryAttack() end
+
+function SWEP:Player_Primary()
+    if self:GetOwner():KeyDown(IN_USE) then
         self:Melee()
         return
     end
 
-    if self:GetCurrentFiremode() < 0 and self:GetBurstCount2() >= -self:GetCurrentFiremode() then return end
+    if self:GetSafe() then
+        self:ToggleSafety(false)
+        self:SetAnimLockTime( CurTime() + 0.25 )
+    end
 
-    if self:GetReloading() and self:GetValue("ShotgunReload") then
-        if TacRP.ConVars["reload_sg_cancel"]:GetBool() and !self:GetValue("ShotgunFullCancel") then
+    if self:GetValue("DualAkimbo") and self:IsOneButtonAkimbo() then
+        if self:GetMaxBurst() == math.huge then
+            self:Weapon_Attack( false )
+            self:Weapon_Attack( true )
+        else
+            local active
+            if self:A_GetBurstCount( false ) ~= self:A_GetBurstCount( true ) then
+                active = self:A_GetBurstCount( false ) < self:A_GetBurstCount( true )
+            else
+                active = self:A_GetClip( false ) < self:A_GetClip( true )
+            end
+            self:Weapon_Attack( active )
+        end
+    else
+        self:Weapon_Attack(false)
+    end
+end
+
+function SWEP:Player_Secondary()
+    if not self:StillWaiting() and self:GetOwner():KeyDown(IN_USE) and self:GetOwner():KeyPressed(IN_ATTACK2) then
+        self:ToggleSafety()
+        self:SetAnimLockTime( CurTime() + 0.25 )
+        return
+    end
+
+    if self:GetValue("DualAkimbo") and not self:IsOneButtonAkimbo() then
+        self:Weapon_Attack(true)
+        return
+    end
+
+    self:RunHook("Hook_SecondaryAttack")
+    return
+end
+
+function SWEP:ThinkBurst()
+    local owner = self:GetOwner()
+    if not IsValid(owner) then
+        owner = nil
+    end
+
+    for i=1, self:GetValue("DualAkimbo") and 2 or 1 do
+        local gun2 = i == 2
+        local key = gun2 and IN_ATTACK2 or IN_ATTACK
+        if self:IsOneButtonAkimbo() then
+            key = IN_ATTACK
+        end
+        local attack_down = owner and owner:KeyDown( key ) or false
+        local burst_count = self:A_GetBurstCount( gun2 )
+        local dryfire = self:A_GetClip( gun2 ) < self:GetValue("AmmoPerShot") or self:GetJammed()
+        local max_burst = dryfire and 1 or self:GetMaxBurst()
+        local burst_mode = max_burst ~= math.huge and max_burst ~= 1
+
+        if burst_count == 0 then
+            continue
+        end
+
+        -- automatic weapons can have the "runaway burst" stat :v
+        if not burst_mode then
+            if not attack_down then
+                self:A_SetBurstCount( gun2, 0 )
+            end
+            continue
+        end
+
+        if self:GetValue("RunawayBurst") then
+            if burst_count < max_burst then
+                self:Weapon_Attack( gun2 )
+            elseif not attack_down then
+                self:A_SetBurstCount( gun2, 0 )
+            end
+        else
+            if not attack_down then
+                if burst_count ~= max_burst then
+                    self:A_SetNextFire( gun2, self:A_GetNextFire( gun2 ) + self:GetValue("PostBurstDelay") )
+                end
+                self:A_SetBurstCount( gun2, 0 )
+            end
+        end
+    end
+end
+
+function SWEP:Weapon_Dryfire( gun2 )
+    local ret = self:RunHook("Hook_PreDryfire")
+    if ret == true then
+        return
+    end
+
+    if self:GetValue("DualAkimbo") then
+        if not (CurTime() - self:A_GetLastShot( not gun2 ) < CLOSE_RECENT) then -- opposite gun was fired recently
+            local seq
+            if self:A_GetClip( not gun2 ) == 0 then
+                seq = anim_akimbo["dryfire_both"][gun2]
+            else
+                seq = anim_akimbo["dryfire"][gun2]
+            end
+            self:PlayAnimation( seq )
+        end
+    else
+        if self:GetBlindFire() then
+            self:PlayAnimation("blind_dryfire")
+        else
+            self:PlayAnimation("dryfire")
+        end
+    end
+    self:EmitSound(self:GetValue("Sound_DryFire"), 75, 100, 1, CHAN_ITEM)
+    self:RunHook("Hook_PostDryfire")
+end
+
+function SWEP:Weapon_Attack( gun2 )
+    if self:StillWaitingSuper() then return end
+    local ct = CurTime()
+
+    if self:A_GetNextFire( gun2 ) > ct then return end
+    if self:GetNextMeleeTime() > ct then return end
+    if self:GetSafe() then return end
+    if self:SprintLock() then return end
+    if self:GetBiocodeLocked() then return end
+
+    local dryfire = self:A_GetClip( gun2 ) < self:GetValue("AmmoPerShot") or self:GetJammed()
+    local max_burst = dryfire and 1 or self:GetMaxBurst()
+    if self:A_GetBurstCount( gun2 ) >= max_burst then
+        return
+    end
+
+    if not dryfire and self:GetReloading() and self:GetValue("ShotgunReload") then
+        if TacRP.ConVars["reload_sg_cancel"]:GetBool() and not self:GetValue("ShotgunFullCancel") then
             self:CancelReload(false)
             self:Idle()
         else
-            self:CancelReload(true)
+            self:CancelReload(true, true)
         end
     end
+    if self:GetAnimLockTime() > ct then return end
 
-    if self:SprintLock(true) then return end
-    if DarkRP and self:GetNWBool("TacRP_PoliceBiocode") and !self:GetOwner():isCP() then return end
-    if self:GetSafe() and !self:GetReloading() then self:ToggleSafety(false) return end
-
-    if self:StillWaiting(nil, nil, true) then return end
-    if self:GetNextSecondaryFire() > CurTime() then return end
-    if self:GetBlindFireFinishTime() > CurTime() then return end
-    if self:GetCustomize() then return end
-    if self:GetPrimedGrenade() then return end
-    if self:GetReloading() then return end
-
-    if self:GetValue("RequireLockOn") and !(IsValid(self:GetLockOnEntity()) and CurTime() > self:GetLockOnStartTime() + self:GetValue("LockOnTime")) then return end
-
-    // Use Clip2 for right gun ammo
-    if self:Clip2() < self:GetValue("AmmoPerShot") or self:GetJammed() then
-        local ret = self:RunHook("Hook_PreDryfire")
-        if ret != true then
-            self.Secondary.Automatic = false
-            // Don't play dryfire animation while the other gun is cooling
-            local coolingTime = 0.5
-            local leftCooling = self.LastPrimaryFireTime and CurTime() - self.LastPrimaryFireTime < coolingTime
-            if !leftCooling then
-                local leftEmpty = self:Clip1() < self:GetValue("AmmoPerShot")
-                if leftEmpty then
-                    // Both guns empty - use standard dryfire
-                    if self:GetBlindFire() then
-                        self:PlayAnimation("blind_dryfire")
-                    else
-                        self:PlayAnimation("dryfire")
-                    end
-                elseif self:HasSequence("dryfire_right") then
-                    // Only right gun empty, left has ammo - use partial dryfire if available
-                    self:PlayAnimation("dryfire_right")
-                end
-                // If no partial dryfire animation, skip animation (just play sound)
-            end
-            self:EmitSound(self:GetValue("Sound_DryFire"), 75, 100, 1, CHAN_ITEM)
-            self:SetBurstCount2(0)
-            // Only block secondary fire, not primary
-            self:SetNextSecondaryFire(CurTime() + 0.2)
-            self:RunHook("Hook_PostDryfire")
-            return
-        end
+    if dryfire then
+        self:Weapon_Dryfire( gun2 )
+        self:A_SetBurstCount( gun2, 1 )
+        return
     end
 
-    if util.SharedRandom("tacRP_shootChance2", 0, 1) <= self:GetJamChance(false) then
-        local ret = self:RunHook("Hook_PreJam")
-        if ret != true then
-            if self:GetBurstCount2() == 0 then
-                self.Secondary.Automatic = false
-            end
-            self:EmitSound(self:GetValue("Sound_Jam"), 75, 100, 1, CHAN_ITEM)
-            self:SetBurstCount2(0)
-            self:SetPatternCount(0)
-            // Only block secondary fire for jam, not primary
-            self:SetNextSecondaryFire(CurTime() + self:GetValue("JamWaitTime"))
-            if self:GetValue("JamTakesRound") then
-                self:TakeSecondaryAmmo(self:GetValue("AmmoPerShot"))
-            end
-            if self:Clip2() > 0 and !self:GetValue("JamSkipFix") then
-                self:SetJammed(true)
-            end
-            self:RunHook("Hook_PostJam")
-            return
-        end
+    if self:Weapon_JamLogic( gun2 ) then
+        return
     end
-
-    self:SetBaseSettings()
 
     local stop = self:RunHook("Hook_PreShoot")
     if stop then return end
 
-    // Animation selection for right gun
-    local seq = "shoot_right"
-    local idle = true
-    local mult = self:GetValue("ShootTimeMult")
+    -- gets around sound not playing when shooter dies
+    local shootsoundpos = self:GetBlindFireMode() == TacRP.BLINDFIRE_KYS and self:GetPos()
 
-    local aps = self:GetValue("AmmoPerShot")
-    local leftEmpty = self:Clip1() == 0
-    local coolingTime = 0.5
-    local leftJustFired = self.LastPrimaryFireTime and CurTime() - self.LastPrimaryFireTime < coolingTime
-    local rightLastShot = self:Clip2() == aps
-
-    // Check if left gun fired recently - use shoot_both if so
-    local simultaneousLeeway = 0.05
-    local leftFiredRecently = self.LastPrimaryFireTime and CurTime() - self.LastPrimaryFireTime < simultaneousLeeway
-
-    if leftFiredRecently and self:HasSequence("shoot_both") then
-        // Both guns firing nearly simultaneously
-        // Check for last shot variants
-        local leftNowEmpty = self:Clip1() == 0  // Left already fired, check if it's now empty
-        if rightLastShot and leftNowEmpty and self:HasSequence("shoot_both_lastshot") then
-            seq = "shoot_both_lastshot"
-            idle = false
-        elseif rightLastShot and self:HasSequence("shoot_both_right_lastshot") then
-            seq = "shoot_both_right_lastshot"
-            idle = false
-        elseif leftNowEmpty and self:HasSequence("shoot_both_left_lastshot") then
-            seq = "shoot_both_left_lastshot"
-            idle = false
-        else
-            seq = "shoot_both"
-        end
-    elseif rightLastShot and self:GetValue("LastShot") then
-        // This shot empties the right gun
-        if leftEmpty then
-            // Both guns will be empty - lastshot
-            seq = "shoot_right_lastshot"
-        else
-            // Only right gun empty, left still has ammo - second_2_lastshot
-            seq = "shoot_right_second_2_lastshot"
-        end
-        idle = false
-    elseif leftEmpty and self:HasSequence("shoot_right_second_empty") then
-        // Left gun empty (slide locked), right gun still has ammo
-        seq = "shoot_right_second_empty"
-    elseif leftJustFired and !self.LeftCoolingShown and self:HasSequence("shoot_right_cooling") then
-        // Left gun just fired (slide cycling/cooling down) - only show once per shot
-        seq = "shoot_right_cooling"
-        self.LeftCoolingShown = true
-    elseif self:HasSequence("shoot_right-1") then
-        seq = "shoot_right-1"
+    if SINGLEPLAYER and ct - self:A_GetLastShot( not gun2 ) < 0.01 then
+        timer.Simple( 0.03, function() if self:IsValid() then self:PlayShootSound(shootsoundpos) end end)
     else
-        seq = "shoot_right"
+        self:PlayShootSound(shootsoundpos)
+    end
+    self:PlayShootAnim( gun2 )
+    self:Weapon_Effects( gun2 )
+    self:Weapon_FireBullet()
+    self:ApplyRecoil()
+
+    -- Jane's fix
+    local curatt = self:A_GetNextFire( gun2 )
+    local diff = ct - curatt
+    if diff > TICK_INTERVAL or diff < 0 then
+        curatt = ct
     end
 
-    local prociron = self:DoProceduralIrons()
-    if self:GetScopeLevel() > 0 and (prociron or self:HasSequence(seq .. "_iron")) and !self:GetPeeking() then
-        if prociron then
-            if self:GetValue("LastShot") and self:Clip2() == self:GetValue("AmmoPerShot") then
-                self:PlayAnimation(self:TranslateSequence("dryfire"), mult, false)
-            end
-            self:SetLastProceduralFireTime(CurTime())
-        else
-            self:PlayAnimation(seq .. "_iron", mult, false, idle)
-        end
-    elseif self:HasSequence(seq .. "1") then
-        local seq1 = seq .. "1"
-        if !self:GetInBipod() and (self:GetScopeLevel() < 1 or self:GetPeeking()) then
-            seq1 = seq .. tostring(self:GetBurstCount2() + 1)
-        end
+    self:A_TakeAmmo( gun2, self:GetValue("AmmoPerShot") )
+    self:A_SetNextFire( gun2, curatt + 60 / self:GetRPM() )
+    self:A_SetBurstCount( gun2, self:A_GetBurstCount( gun2 ) + 1 )
+    self:SetPatternCount( self:GetPatternCount() + 1 )
+    self:DoBulletBodygroups()
 
-        if self:HasSequence(seq1) then
-            self:PlayAnimation(seq1, mult, false, idle)
-        elseif self:GetScopeLevel() < 1 or self:GetPeeking() then
-            for i = self:GetBurstCount2() + 1, 1, -1 do
-                local seq2 = seq .. tostring(i)
-                if self:HasSequence(seq2) then
-                    self:PlayAnimation(seq2, mult, false, idle)
-                    break
-                end
+    local burst_mode = max_burst ~= math.huge and max_burst >= 2
+    if burst_mode then
+        if self:A_GetBurstCount( gun2 ) >= max_burst then
+            self:A_SetNextFire( gun2, self:A_GetNextFire( gun2 ) + self:GetValue("PostBurstDelay") )
+            if self:GetValue("AutoBurst") then
+                self:A_SetBurstCount( gun2, 0 )
             end
         end
-    else
-        self:PlayAnimation(seq, mult, false, idle)
     end
 
-    self:GetOwner():DoCustomAnimEvent(PLAYERANIMEVENT_ATTACK_PRIMARY, 0)
+    self:A_SetNthShot( gun2, self:A_GetNthShot( gun2 ) + 1 )
 
-    local pvar = self:GetValue("ShootPitchVariance")
-    local sshoot = self:GetValue("Sound_Shoot")
+    self:RunHook("Hook_PostShoot")
+end
 
-    if self:GetValue("Silencer") then
-        sshoot = self:GetValue("Sound_Shoot_Silenced")
-    end
-
-    if istable(sshoot) then
-        sshoot = table.Random(sshoot)
-    end
-
-    if self:GetValue("Sound_ShootAdd") then
-        self:EmitSound(self:GetValue("Sound_ShootAdd"), self:GetValue("Vol_Shoot"), self:GetValue("Pitch_Shoot") + util.SharedRandom("TacRP_sshoot2", -pvar, pvar), self:GetValue("Loudness_Shoot"), CHAN_BODY)
-    end
-
-    -- if we die from suicide, EmitSound will not play, so do this instead
-    if self:GetBlindFireMode() == TacRP.BLINDFIRE_KYS then
-        if SERVER then
-            sound.Play(sshoot, self:GetMuzzleOrigin(), self:GetValue("Vol_Shoot"), self:GetValue("Pitch_Shoot") + util.SharedRandom("TacRP_sshoot2", -pvar, pvar), self:GetValue("Loudness_Shoot"))
-        end
-    elseif self.OBA_DelayShootSound then
-        // Delay the right-gun firing sound by one tick so it's audibly distinct from the left gun.
-        local sshoot_cap = sshoot
-        local pitch = self:GetValue("Pitch_Shoot") + util.SharedRandom("TacRP_sshoot2", -pvar, pvar)
-        local vol = self:GetValue("Vol_Shoot")
-        local loud = self:GetValue("Loudness_Shoot")
-        timer.Simple(engine.TickInterval(), function()
-            if IsValid(self) then
-                self:EmitSound(sshoot_cap, vol, pitch, loud, CHAN_WEAPON)
-            end
-        end)
-    else
-        self:EmitSound(sshoot, self:GetValue("Vol_Shoot"), self:GetValue("Pitch_Shoot") + util.SharedRandom("TacRP_sshoot2", -pvar, pvar), self:GetValue("Loudness_Shoot"), CHAN_WEAPON)
-    end
-
-    local delay = 60 / self:GetRPM()
-
-    local curatt = self:GetNextSecondaryFire()
-    local diff = CurTime() - curatt
-
-    if diff > engine.TickInterval() or diff < 0 then
-        curatt = CurTime()
-    end
-
-    self:SetNthShot2(self:GetNthShot2() + 1)
-    self.LastSecondaryFireTime = CurTime()
-    self.RightCoolingShown = false  // Reset so left gun can show cooling animation for this shot
-    self:SetLastFiredRight(true)
-
-    // Force right side effects (forceRight = true)
-    local ejectdelay = self:GetValue("EjectDelay")
-    if ejectdelay == 0 then
-        self:DoEject(nil, true)
-    else
-        self:SetTimer(ejectdelay, function()
-            self:DoEject(nil, true)
-        end)
-    end
-
-    self:DoEffects(nil, true)
-
-    if self:GetValue("EffectsDoubled") then
-        self:DoEffects(true, true)
-        if ejectdelay == 0 then
-            self:DoEject(true, true)
-        else
-            self:SetTimer(ejectdelay, function()
-                self:DoEject(true, true)
-            end)
-        end
-    end
-
+function SWEP:Weapon_FireBullet()
     local num = self:GetValue("Num")
-    local fixed_spread = self:IsShotgun() and TacRP.ConVars["fixedspread"]:GetBool()
-    local pellet_spread = self:IsShotgun() and self:GetValue("ShotgunPelletSpread") > 0 and TacRP.ConVars["pelletspread"]:GetBool()
+    local fixed_spread = TacRP.ConVars["fixedspread"]:GetBool() and self:IsShotgun()
+    local pellet_spread = TacRP.ConVars["pelletspread"]:GetBool() and self:IsShotgun() and self:GetValue("ShotgunPelletSpread") > 0
 
     local spread = self:GetSpread()
     local dir = self:GetShootDir()
     local tr = self:GetValue("TracerNum")
     local shootent = self:GetValue("ShootEnt")
 
-    if IsFirstTimePredicted() then
-        local hitscan = !TacRP.ConVars["physbullet"]:GetBool()
-        local dist = 100000
+    if not IsFirstTimePredicted() then
+        return
+    end
 
-        if !hitscan and (game.SinglePlayer() or !TacRP.ConVars["client_damage"]:GetBool()) then
-            dist = math.max(self:GetValue("MuzzleVelocity"), 15000) * engine.TickInterval()
-                    * game.GetTimeScale()
-                    * (num == 1 and 2 or 1) * (game.IsDedicated() and 1 or 2)
-            local threshold = dir:Forward() * dist
-            local inst_tr = util.TraceLine({
-                start = self:GetMuzzleOrigin(),
-                endpos = self:GetMuzzleOrigin() + threshold,
-                mask = MASK_SHOT,
-                filter = {self:GetOwner(), self:GetOwner():GetVehicle(), self},
-            })
-            if inst_tr.Hit and !inst_tr.HitSky then
-                hitscan = true
-            end
+    local hitscan = self:GetValue("AlwaysHitscan") or !TacRP.ConVars["physbullet"]:GetBool()
+    local dist = 100000
+    -- If the bullet is going to hit something very close in front, use hitscan bullets instead
+    -- This uses the aim direction without random spread, which may result in hitscan bullets in distances where it shouldn't be.
+    if not hitscan and (SINGLEPLAYER or not TacRP.ConVars["client_damage"]:GetBool()) then
+        dist = math.max(self:GetValue("MuzzleVelocity"), 15000) * engine.TickInterval()
+            * game.GetTimeScale()
+            * (num == 1 and 2 or 1) * (game.IsDedicated() and 1 or 2)
+        local threshold = dir:Forward() * dist
+        local inst_tr = util.TraceLine({
+            start = self:GetMuzzleOrigin(),
+            endpos = self:GetMuzzleOrigin() + threshold,
+            mask = MASK_SHOT,
+            filter = { self:GetOwner(), self:GetOwner():GetVehicle(), self },
+        })
+        if inst_tr.Hit and !inst_tr.HitSky then
+            hitscan = true
         end
+        -- debugoverlay.Line(self:GetMuzzleOrigin(), self:GetMuzzleOrigin() + threshold, 2, hitscan and Color(255, 0, 255) or Color(255, 255, 255))
+    end
 
-        if shootent or !hitscan or fixed_spread then
-            local d = math.random()
-            for i = 1, num do
-                local new_dir = Angle(dir)
-                if fixed_spread then
-                    local sgp_x, sgp_y = self:GetShotgunPattern(i, d)
-                    new_dir = anglerotate(new_dir, Angle(sgp_x, sgp_y, 0) * 36 * 1.4142135623730)
-                    if pellet_spread then
-                        new_dir = anglerotate(new_dir, self:RandomSpread(self:GetValue("ShotgunPelletSpread"), i))
-                    end
-                else
-                    new_dir = anglerotate(new_dir, self:RandomSpread(spread, i))
-                end
-
-                if shootent then
-                    self:ShootRocket(new_dir)
-                elseif hitscan then
-                    self:GetOwner():FireBullets({
-                        Damage = self:GetValue("Damage_Max"),
-                        Force = 8,
-                        Tracer = tr,
-                        TracerName = "tacrp_tracer",
-                        Num = 1,
-                        Dir = new_dir:Forward(),
-                        Src = self:GetMuzzleOrigin(),
-                        Spread = Vector(),
-                        IgnoreEntity = self:GetOwner():GetVehicle(),
-                        Distance = dist,
-                        HullSize = (self:IsShotgun() and i % 2 == 0) and TacRP.ShotgunHullSize or 0,
-                        Callback = function(att, btr, dmg)
-                            local range = (btr.HitPos - btr.StartPos):Length()
-                            self:AfterShotFunction(btr, dmg, range, self:GetValue("Penetration"), {})
-                        end
-                    })
-                else
-                    TacRP:ShootPhysBullet(self, self:GetMuzzleOrigin(), new_dir:Forward() * self:GetValue("MuzzleVelocity"),
-                            {HullSize = (self:IsShotgun() and i % 2 == 0) and TacRP.ShotgunHullSize or 0,})
-                end
-            end
-        else
+    if shootent or not hitscan or fixed_spread then
+        local d = math.random() -- self:GetNthShot() / self:GetCapacity()
+        for i = 1, num do
             local new_dir = Angle(dir)
-            local new_spread = spread
-
-            self:GetOwner():FireBullets({
-                Damage = self:GetValue("Damage_Max"),
-                Force = 8,
-                Tracer = tr,
-                TracerName = "tacrp_tracer",
-                Num = num,
-                Dir = new_dir:Forward(),
-                Src = self:GetMuzzleOrigin(),
-                Spread = Vector(new_spread, new_spread, 0),
-                IgnoreEntity = self:GetOwner():GetVehicle(),
-                Distance = dist,
-                Callback = function(att, btr, dmg)
-                    local range = (btr.HitPos - btr.StartPos):Length()
-
-                    if IsValid(btr.Entity) and (!game.SinglePlayer() and TacRP.ConVars["client_damage"]:GetBool()) then
-                        if CLIENT then
-                            net.Start("tacrp_clientdamage")
-                                net.WriteEntity(self)
-                                net.WriteEntity(btr.Entity)
-                                net.WriteVector(btr.Normal)
-                                net.WriteVector(btr.Entity:WorldToLocal(btr.HitPos))
-                                net.WriteUInt(btr.HitGroup, 8)
-                                net.WriteFloat(range)
-                                net.WriteFloat(self:GetValue("Penetration"))
-                                net.WriteUInt(0, 4)
-                            net.SendToServer()
-                        else
-                            self:AfterShotFunction(btr, dmg, range, self:GetValue("Penetration"), {[btr.Entity] = true})
-                        end
-                    else
-                        self:AfterShotFunction(btr, dmg, range, self:GetValue("Penetration"), {})
-                    end
+            if fixed_spread then
+                local sgp_x, sgp_y = self:GetShotgunPattern(i, d)
+                new_dir = anglerotate(new_dir, Angle(sgp_x, sgp_y, 0) * 36 * 1.4142135623730)
+                if pellet_spread then
+                    new_dir = anglerotate(new_dir, self:RandomSpread(self:GetValue("ShotgunPelletSpread"), i))
                 end
-            })
+            else
+                new_dir = anglerotate(new_dir, self:RandomSpread(spread, i))
+            end
+
+            if shootent then
+                self:ShootRocket(new_dir)
+            elseif hitscan then
+                self:GetOwner():FireBullets({
+                    Damage = self:GetValue("Damage_Max"),
+                    Force = self:GetBulletForce(),
+                    Tracer = tr,
+                    TracerName = "tacrp_tracer",
+                    Num = 1,
+                    Dir = new_dir:Forward(),
+                    Src = self:GetMuzzleOrigin(),
+                    Spread = Vector(),
+                    IgnoreEntity = self:GetOwner():GetVehicle(),
+                    Distance = dist,
+                    HullSize = (self:IsShotgun() and i % 2 == 0) and TacRP.ShotgunHullSize or 0,
+                    Callback = function(att, btr, dmg)
+                        local range = (btr.HitPos - btr.StartPos):Length()
+
+                        self:AfterShotFunction(btr, dmg, range, self:GetValue("Penetration"), {})
+                        -- if SERVER then
+                        --     debugoverlay.Cross(btr.HitPos, 4, 5, Color(255, 0, 0), false)
+                        -- else
+                        --     debugoverlay.Cross(btr.HitPos, 4, 5, Color(255, 255, 255), false)
+                        -- end
+                    end
+                })
+            else
+                TacRP.ShootPhysBullet(self, self:GetMuzzleOrigin(),
+                    new_dir:Forward() * self:GetValue("MuzzleVelocity"),
+                    { HullSize = (self:IsShotgun() and i % 2 == 0) and TacRP.ShotgunHullSize or 0, })
+            end
         end
+    else
+        local new_dir = Angle(dir)
+        local new_spread = spread
+        -- if pellet_spread then
+        --     new_spread = self:GetValue("ShotgunPelletSpread")
+        --     new_dir:Add(self:RandomSpread(spread, 0))
+        -- end
+
+        -- Try to use Num in FireBullets if at all possible, as this is more performant and better for damage calc compatibility
+        -- Also it generates nice big numbers in various hit number addons instead of a buncha small ones.
+        self:GetOwner():FireBullets({
+            Damage = self:GetValue("Damage_Max"),
+            Force = self:GetBulletForce(),
+            Tracer = tr,
+            TracerName = "tacrp_tracer",
+            Num = num,
+            Dir = new_dir:Forward(),
+            Src = self:GetMuzzleOrigin(),
+            Spread = Vector(new_spread, new_spread, 0),
+            IgnoreEntity = self:GetOwner():GetVehicle(),
+            Distance = dist,
+            Callback = function(att, btr, dmg)
+                local range = (btr.HitPos - btr.StartPos):Length()
+
+                if IsValid(btr.Entity) and (not SINGLEPLAYER and TacRP.ConVars["client_damage"]:GetBool()) then
+                    if CLIENT then
+                        net.Start("tacrp_clientdamage")
+                        net.WriteEntity(self)
+                        net.WriteEntity(btr.Entity)
+                        net.WriteVector(btr.Normal)
+                        net.WriteVector(btr.Entity:WorldToLocal(btr.HitPos))
+                        net.WriteUInt(btr.HitGroup, 8)
+                        net.WriteFloat(range)
+                        net.WriteFloat(self:GetValue("Penetration"))
+                        net.WriteUInt(0, 4)
+                        net.SendToServer()
+                    else
+                        self:AfterShotFunction(btr, dmg, range, self:GetValue("Penetration"), { [btr.Entity] = true })
+                    end
+                else
+                    self:AfterShotFunction(btr, dmg, range, self:GetValue("Penetration"), {})
+                end
+
+                if SERVER then
+                    debugoverlay.Cross(btr.HitPos, 4, 5, Color(255, 0, 0), false)
+                else
+                    debugoverlay.Cross(btr.HitPos, 4, 5, Color(255, 255, 255), false)
+                end
+            end
+        })
     end
 
-    self:ApplyRecoil()
+    if self:GetBlindFireMode() == TacRP.BLINDFIRE_KYS then
+        local self_dir = self:GetShootDir(true):Forward()
+        local dmg = DamageInfo()
+        dmg:SetDamage(self:GetValue("Damage_Max") * 2 * (self:GetBodyDamageMultipliers()[HITGROUP_HEAD] or 1))
+        dmg:SetDamageType(self:GetValue("DamageType") or DMG_BULLET)
+        dmg:SetInflictor(self)
+        dmg:SetAttacker(self:GetOwner())
+        dmg:SetDamagePosition(self:GetOwner():GetPos() + Vector(0, 0, 72))
+        dmg:SetDamageForce((self_dir + VectorRand() * 0.5) * math.Rand(1000, 6000))
+        local self_tr = util.TraceLine({
+            start = self:GetMuzzleOrigin(),
+            endpos = self:GetMuzzleOrigin() + self_dir * 16,
+            mask = MASK_SHOT,
+            filter = { self },
+        })
+        self_tr.HitGroup = HITGROUP_HEAD
+        TacRP.CancelBodyDamage(self:GetOwner(), dmg, HITGROUP_HEAD)
+        self:GetOwner():DispatchTraceAttack(dmg, self_tr, self_dir)
+    end
+end
 
-    self:SetNextSecondaryFire(curatt + delay)
-    self:TakeSecondaryAmmo(self:GetValue("AmmoPerShot"))
-
-    self:SetBurstCount2(self:GetBurstCount2() + 1)
-    self:SetPatternCount(self:GetPatternCount() + 1)
-    self:DoBulletBodygroups()
-
-    if self:Clip2() == 0 then self.Secondary.Automatic = false end
-
-    -- FireBullets won't hit ourselves. Apply damage directly!
-    if SERVER and self:GetBlindFireMode() == TacRP.BLINDFIRE_KYS and !self:GetValue("ShootEnt") then
-        timer.Simple(0, function()
-            if !IsValid(self) or !IsValid(self:GetOwner()) then return end
-            local damage = DamageInfo()
-            damage:SetAttacker(self:GetOwner())
-            damage:SetInflictor(self)
-            damage:SetDamage(self:GetValue("Damage_Max") * self:GetValue("Num") * self:GetConfigDamageMultiplier())
-            damage:SetDamageType(self:GetValue("DamageType") or self:IsShotgun() and DMG_BUCKSHOT or DMG_BULLET)
-            damage:SetDamagePosition(self:GetMuzzleOrigin())
-            damage:SetDamageForce(dir:Forward() * self:GetValue("Num"))
-
-            damage:ScaleDamage(self:GetBodyDamageMultipliers()[HITGROUP_HEAD])
-
-            self:GetOwner():TakeDamageInfo(damage)
-        end)
+function SWEP:Weapon_JamLogic( gun2 )
+    if util.SharedRandom("tacRP_shootChance", 0, 1) > self:GetJamChance(false) then
+        return
     end
 
-    if CLIENT and self:GetOwner() == LocalPlayer() then
+    local ret = self:RunHook("Hook_PreJam")
+    if ret == true then
+        return
+    end
+
+    local ammo_per_shot = self:GetValue("AmmoPerShot")
+    if self:GetValue("DualAkimbo") then
+        if self:A_GetClip( not gun2 ) < ammo_per_shot then
+            self:PlayAnimation( anim_akimbo["this_last_other_empty"][gun2] )
+        else
+            self:PlayAnimation( anim_akimbo["this_last"][gun2] )
+        end
+    elseif self:GetBlindFire() then
+        self:PlayAnimation("blind_dryfire")
+    else
+        self:PlayAnimation("dryfire")
+    end
+
+    self:EmitSound(self:GetValue("Sound_Jam"), 75, 100, 1, CHAN_ITEM)
+    self:A_SetBurstCount( gun2, 0 )
+    self:SetPatternCount( 0 )
+    self:A_SetNextFire( gun2, CurTime() + self:GetValue("JamWaitTime") )
+    if self:GetValue("JamTakesRound") then
+        self:A_TakeAmmo( gun2, self:GetValue("AmmoPerShot") )
+    end
+    if self:A_GetClip( gun2 ) > 0 and not self:GetValue("JamSkipFix") then
+        self:SetJammed(true)
+    end
+    self:RunHook("Hook_PostJam")
+
+    return true
+end
+
+function SWEP:Weapon_Effects( gun2 )
+    local dualakimbo = self:GetValue("DualAkimbo")
+    local owner = self:GetOwner()
+    owner:DoCustomAnimEvent(PLAYERANIMEVENT_ATTACK_PRIMARY, 0)
+
+    if CLIENT and owner == LocalPlayer() then
         self:DoMuzzleLight()
     elseif game.SinglePlayer() then
         self:CallOnClient("DoMuzzleLight")
     end
 
-    self:SetCharge(false)
+    local force_right = nil
+    if dualakimbo then
+        force_right = gun2
+    end
 
-    self:RunHook("Hook_PostShoot")
+    -- ejection
+    local ejectdelay = self:GetValue("EjectDelay")
+    if ejectdelay == 0 then
+        self:DoEject(nil, force_right)
+    else
+        self:SetTimer(ejectdelay, function()
+            self:DoEject(nil, force_right)
+        end)
+    end
+
+    local effect_right = nil
+    if dualakimbo then
+        effect_right = gun2
+    end
+    self:DoEffects(nil, effect_right)
+    if self:GetValue("EffectsDoubled") then
+        self:DoEffects(true, force_right)
+        if ejectdelay == 0 then
+            self:DoEject(true, force_right)
+        else
+            self:SetTimer(ejectdelay, function()
+                self:DoEject(true, force_right)
+            end)
+        end
+    end
+end
+
+-- akimbo buddies
+function SWEP:A_GetNextFire( gun2 )
+    return gun2 and self:GetNextSecondaryFire() or self:GetNextPrimaryFire()
+end
+function SWEP:A_GetBurstCount( gun2 )
+    return gun2 and self:GetBurstCount2() or self:GetBurstCount()
+end
+function SWEP:A_GetClip( gun2 )
+    return gun2 and self:Clip2() or self:Clip1()
+end
+function SWEP:A_GetMaxClip( gun2 )
+    return gun2 and self:GetMaxClip2() or self:GetMaxClip1()
+end
+function SWEP:A_GetNthShot( gun2 )
+    return gun2 and self:GetNthShot2() or self:GetNthShot()
+end
+
+function SWEP:A_SetNextFire( gun2, value )
+    if gun2 then
+        self:SetNextSecondaryFire( value )
+    else
+        self:SetNextPrimaryFire( value )
+    end
+end
+function SWEP:A_SetBurstCount( gun2, value )
+    if gun2 then
+        self:SetBurstCount2( value )
+    else
+        self:SetBurstCount( value )
+    end
+end
+function SWEP:A_SetClip( gun2, value )
+    if gun2 then
+        self:SetClip2( value )
+    else
+        self:SetClip1( value )
+    end
+end
+function SWEP:A_SetNthShot( gun2, value )
+    if gun2 then
+        self:SetNthShot2( value )
+    else
+        self:SetNthShot( value )
+    end
+end
+
+function SWEP:A_TakeAmmo( gun2, value )
+    self:A_SetClip( gun2, math.max( 0, self:A_GetClip( gun2 ) - value ) )
+end
+
+-- this one is just used by the akimbo firing animation
+function SWEP:A_GetLastShot( gun2 )
+    return self:A_GetNextFire( gun2 ) - (60 / self:GetRPM())
+end
+
+-- push force of bullets
+function SWEP:GetBulletForce()
+    return math.Clamp(math.max(self:GetValue("Damage_Max"), self:GetValue("Damage_Min")) / 10, 1, 10)
 end

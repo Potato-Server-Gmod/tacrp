@@ -9,7 +9,7 @@ local whitelist = {
 
 -- return true if within limit
 -- wep is not guaranteed to be an Entity! it could be the weapon table from weapons.Get
-function TacRP:CheckWeaponLimit(weplist, wep)
+function TacRP.CheckWeaponLimit(weplist, wep)
     local limit = TacRP.ConVars["slot_limit"]:GetInt()
     if limit == 0 then return true end
     local countall = TacRP.ConVars["slot_countall"]:GetBool()
@@ -29,7 +29,7 @@ end
 
 hook.Add("PlayerCanPickupWeapon", "TacRP_Pickup", function(ply, wep)
     if !IsValid(wep) or !wep.ArcticTacRP then return end
-    local limit, weps = TacRP:CheckWeaponLimit(ply:GetWeapons(), wep)
+    local limit, weps = TacRP.CheckWeaponLimit(ply:GetWeapons(), wep)
 
     if !limit then
         if TacRP.ConVars["allowdrop"]:GetBool() and ((ply:KeyDown(IN_USE) and !ply:KeyDown(IN_WALK) and ply:GetEyeTrace().Entity == wep) or wep:GetPos() == ply:GetPos()) then
@@ -77,7 +77,7 @@ local slot = {
     weapon_bugbait = 5
 }
 hook.Add("PlayerGiveSWEP", "TacRP_Pickup", function(ply, wepname, weptbl)
-    local _, weps = TacRP:CheckWeaponLimit(ply:GetWeapons(), weapons.Get(wepname) or {Slot = slot[wepname]})
+    local _, weps = TacRP.CheckWeaponLimit(ply:GetWeapons(), weapons.Get(wepname) or {Slot = slot[wepname]})
     if weps and !ply:HasWeapon(wepname) then
         local mode = TacRP.ConVars["slot_action"]:GetInt()
         local limit = TacRP.ConVars["slot_limit"]:GetInt()
@@ -107,20 +107,58 @@ hook.Add("PlayerGiveSWEP", "TacRP_Pickup", function(ply, wepname, weptbl)
     end
 end)
 
+
+
+local slot_lut = {
+    ["Bladed Melee"] = 0,
+    ["Blunt Melee"] = 0,
+    -- ["Melee Weapon"] = 0,
+
+    ["Pistol"] = 1,
+    ["Magnum Pistol"] = 1,
+    ["Akimbo"] = 1,
+    ["Machine Pistol"] = 1,
+
+    ["Submachine Gun"] = 2,
+    ["Assault Rifle"] = 2,
+    ["Battle Rifle"] = 2,
+    ["Sporter"] = 2,
+
+    ["Machine Gun"] = 3,
+    ["Shotgun"] = 3,
+    ["Marksman Rifle"] = 3,
+    ["Sniper Rifle"] = 3,
+
+    ["Launcher"] = 4,
+    ["Special Weapon"] = 4,
+    ["Throwable"] = 4,
+
+    ["Equipment"] = 5,
+}
+
+local slotpos_lut = {
+    ["Throwable"] = 110,
+}
+
 local function slotty()
-    local ahh = TacRP.ConVars["slot_hl2"]:GetBool()
-    for _, wpn in pairs(weapons.GetList()) do
+    local autoslot = TacRP.ConVars["slot_hl2"]:GetBool()
+    for _, list_weapon in pairs(weapons.GetList()) do
+        local classname = list_weapon.ClassName
 
-        -- weapons.GetStored does not contain inherited values (like ArcticTacRP)
-        local tbl = weapons.Get(wpn.ClassName)
-        if !tbl.ArcticTacRP then continue end
+        local weapon_clone = weapons.Get(classname)
+        if not weapon_clone.ArcticTacRP then continue end
 
-        local tblStored = weapons.GetStored(wpn.ClassName)
-        if tblStored.SlotOrig == nil then
-            tblStored.SlotOrig = tblStored.Slot
+        local weapon = weapons.GetStored(classname)
+        if weapon.SlotOrig == nil then
+            weapon.SlotOrig = weapon.Slot
+        end
+        if weapon.SlotPosOrig == nil then
+            weapon.SlotPosOrig = weapon.SlotPos
         end
 
-        tblStored.Slot = ahh and tblStored.SlotAlt or tblStored.SlotOrig
+        local subcattype = weapon_clone.SubCatType
+        weapon.Slot = autoslot and slot_lut[subcattype] or weapon.SlotOrig
+        weapon.SlotPos = autoslot and slotpos_lut[subcattype] or weapon.SlotPosOrig
     end
 end
 
@@ -155,19 +193,19 @@ if CLIENT then
 
         if !GetConVar("tacrp_pickuphint"):GetBool() then return end
 
-        local limit, weps = TacRP:CheckWeaponLimit(LocalPlayer():GetWeapons(), wep)
+        local limit, weps = TacRP.CheckWeaponLimit(LocalPlayer():GetWeapons(), wep)
 
         local text = nil
 
         if !limit then
             text = "[" .. TacRP.GetBindKey("+use") .. "] "
-                    .. TacRP:GetPhrase("hint.swap", {
-                        weapon = TacRP:GetPhrase("wep." .. weps[1]:GetClass() .. "name") or weps[1].PrintName,
-                        weapon2 = TacRP:GetPhrase("wep." .. wepclass .. "name") or wep.PrintName
+                    .. TacRP.GetPhrase("hint.swap", {
+                        weapon = TacRP.GetPhrase("wep." .. weps[1]:GetClass() .. "name") or weps[1].PrintName,
+                        weapon2 = TacRP.GetPhrase("wep." .. wepclass .. "name") or wep.PrintName
                     })
         elseif TacRP.ConVars["pickup_use"]:GetBool() then
             text = "[" .. TacRP.GetBindKey("+use") .. "] "
-            .. TacRP:GetPhrase("hint.pickup", {weapon = TacRP:GetPhrase("wep." .. wepclass .. "name") or wep.PrintName})
+            .. TacRP.GetPhrase("hint.pickup", {weapon = TacRP.GetPhrase("wep." .. wepclass .. "name") or wep.PrintName})
         end
 
         if text then

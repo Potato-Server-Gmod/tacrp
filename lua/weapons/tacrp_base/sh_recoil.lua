@@ -1,13 +1,15 @@
 function SWEP:GetRecoilResetTime(base)
-    if base then
-        return (self:GetBaseValue("RecoilResetInstant") and 0 or math.min(0.5, 60 / self:GetRPM(true))) + self:GetBaseValue("RecoilResetTime")
-    else
-        return (self:GetValue("RecoilResetInstant") and 0 or math.min(0.5, 60 / self:GetRPM())) + self:GetValue("RecoilResetTime")
-    end
+    local valfunc = base and self.GetBaseValue or self.GetValue
+    local delay = valfunc(self, "RecoilResetInstant") and 0 or math.min(0.5, 60/self:GetRPM(base))
+    return delay + valfunc(self, "RecoilResetTime")
+end
+
+function SWEP:IsRecoilResetting()
+    return self:GetLastRecoilTime() + self:GetRecoilResetTime() < CurTime()
 end
 
 function SWEP:ThinkRecoil()
-    if self:GetLastRecoilTime() + engine.TickInterval() + self:GetRecoilResetTime() < CurTime() then
+    if self:IsRecoilResetting() then
         local rec = self:GetRecoilAmount()
 
         rec = rec - (FrameTime() * self:GetValue("RecoilDissipationRate"))
@@ -57,9 +59,6 @@ function SWEP:ApplyRecoil()
 
     local vis_kick = self:GetValue("RecoilVisualKick")
     local vis_shake = 0
-
-    vis_kick = vis_kick * TacRP.ConVars["mult_recoil_vis"]:GetFloat()
-    vis_shake = 0
 
     if self:GetInBipod() then
         vis_kick = vis_kick * math.min(1, self:GetValue("BipodKick"))

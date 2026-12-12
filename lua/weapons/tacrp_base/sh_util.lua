@@ -1,12 +1,7 @@
-function SWEP:SanityCheck()
-    if !IsValid(self) then return false end
-    if !IsValid(self:GetOwner()) then return false end
-    if !IsValid(self:GetVM()) then return false end
-end
-
 function SWEP:GetVM()
-    if !IsValid(self:GetOwner()) or !self:GetOwner():IsPlayer() then return end
-    return self:GetOwner():GetViewModel()
+    local owner = self:GetOwner()
+    if not owner:IsValid() or not owner:IsPlayer() then return end
+    return owner:GetViewModel()
 end
 
 function SWEP:Curve(x)
@@ -88,4 +83,8 @@ function SWEP:UseAltRecoil(base)
     if valfunc(self, "AlwaysAltRecoil") then return true end
     if valfunc(self, "NeverAltRecoil") then return false end
     return TacRP.ConVars["altrecoil"]:GetBool()
+end
+
+function SWEP:GetBiocodeLocked()
+	return DarkRP and self:GetNWBool("TacRP_PoliceBiocode") and !self:GetOwner():isCP()
 end

@@ -19,7 +19,8 @@ local conVars = {
     {
         name = "autoreload",
         default = "1",
-        client = true
+        client = true,
+        userinfo = true,
     },
     {
         name = "autosave",
@@ -118,11 +119,13 @@ local conVars = {
     {
         name = "fixedspread",
         default = "1",
+        replicated = true,
         notify = true,
     },
     {
         name = "pelletspread",
         default = "1",
+        replicated = true,
         notify = true,
     },
     {
@@ -383,16 +386,18 @@ local conVars = {
         client = true,
     },
     {
+        name = "hudscale_simres",
+        default = "0",
+        client = true,
+    },
+    { -- client language
         name = "language",
         default = "",
-        replicated = true,
-        callback = function()
-            if SERVER then
-                TacRP:LoadLanguages()
-                net.Start("tacrp_reloadlangs")
-                net.Broadcast()
-            end
-        end
+        client = true,
+    },
+    { -- server language
+        name = "language",
+        default = "",
     },
     {
         name = "dev_benchgun",
@@ -925,6 +930,24 @@ local conVars = {
         min = 0,
         replicated = true,
     },
+    {
+        name = "mult_rpm",
+        default = "1",
+        min = 0,
+        replicated = true,
+    },
+    {
+        name = "mult_deploytime",
+        default = "1",
+        min = 0,
+        replicated = true,
+    },
+    {
+        name = "mult_holstertime",
+        default = "1",
+        min = 0,
+        replicated = true,
+    },
 
     {
         name = "recoilreset",
@@ -953,8 +976,8 @@ local conVars = {
         min = 0,
         max = 1,
         replicated = true
-    },    
-	{
+    },
+    {
         name = "jam_autoclear",
         default = "0",
         min = 0,
@@ -1105,6 +1128,7 @@ local conVars = {
         name = "thermite_radius",
         default = "200",
         min = 0,
+        replicated = true, // needed for client light radius
     },
     {
         name = "frag_damage",
@@ -1152,7 +1176,7 @@ local conVars = {
         min = 0,
     },
 
-    // Aim Assist
+    // --------------------------- Aim Assist
     {
         name = "aimassist",
         default = "0",
@@ -1192,6 +1216,91 @@ local conVars = {
         default = "1",
         client = true,
     },
+
+    // --------------------------- Cust v2
+    {
+        name = "c2_enable",
+        default = "1",
+        client = true,
+    },
+    {
+        name = "c2_1_h",
+        default = "0",
+        client = true,
+    },
+    {
+        name = "c2_1_s",
+        default = "0",
+        client = true,
+    },
+    {
+        name = "c2_1_v",
+        default = "0.1",
+        client = true,
+    },
+    {
+        name = "c2_1_a",
+        default = "0.4",
+        client = true,
+    },
+    {
+        name = "c2_2_h",
+        default = "200",
+        client = true,
+    },
+    {
+        name = "c2_2_s",
+        default = "1",
+        client = true,
+    },
+    {
+        name = "c2_2_v",
+        default = "0.75",
+        client = true,
+    },
+    {
+        name = "c2_2_a",
+        default = "0.2",
+        client = true,
+    },
+    {
+        name = "c2_graddown",
+        default = "1",
+        client = true,
+    },
+    {
+        name = "c2_classic",
+        default = "0",
+        client = true,
+    },
+
+    // --------------------------- HUD v2
+    {
+        name = "h2_enable",
+        default = "1",
+        client = true,
+    },
+    {
+        name = "h2_enable_health",
+        default = "1",
+        client = true,
+    },
+    {
+        name = "h2_enable_ammo",
+        default = "1",
+        client = true,
+    },
+    {
+        name = "h2_enable_grenade",
+        default = "1",
+        client = true,
+    },
+    // --------------------------- Spawnmenu v2
+    {
+        name = "s2_enable",
+        default = "1",
+        client = true,
+    },
 }
 
 TacRP.ConVars = {}
@@ -1226,25 +1335,28 @@ end
 local flags = {
     ["replicated"] = FCVAR_REPLICATED,
     ["userinfo"] = FCVAR_USERINFO,
-    ["notify"] = FCVAR_NOTIFY
 }
 for _, var in pairs(conVars) do
     local convar_name = prefix .. var.name
 
-    if var.client and CLIENT then
-        TacRP.ConVars[var.name] = CreateClientConVar(convar_name, var.default, !var.noarchive, var.userinfo)
-    elseif !var.client then
-        local flag = FCVAR_ARCHIVE
+    if var.client then
+        if CLIENT then
+            TacRP.ConVars[var.name] = CreateClientConVar(convar_name, var.default, !var.noarchive, var.userinfo)
+        end
+    else
+        if CLIENT and not var.replicated then
+            continue
+        end
+        local flag = FCVAR_ARCHIVE + FCVAR_NOTIFY
         for k, v in pairs(flags) do if var[k] then flag = flag + v end end
         TacRP.ConVars[var.name] = CreateConVar(convar_name, var.default, flag, var.help, var.min, var.max)
-    end
 
-    if var.callback then
-        cvars.AddChangeCallback(convar_name, var.callback, "tacrp")
-    end
-
-    if CLIENT then
-        cvars.AddChangeCallback(convar_name, TacRP.NetworkConvar, "tacrp_onchange")
+        if var.callback then
+            cvars.AddChangeCallback(convar_name, var.callback, "tacrp")
+        end
+        if CLIENT then
+            cvars.AddChangeCallback(convar_name, TacRP.NetworkConvar, "tacrp_onchange")
+        end
     end
 end
 
@@ -1328,9 +1440,10 @@ local function menu_client_ti(panel)
         label = "#tacrp.client.hudscale", -- HUD Scale
         command = "tacrp_hudscale",
         type = "float",
-        min = 0.25,
-        max = 1.5,
-    })
+        min = 0.8,
+        max = 1.3,
+
+    }):SetDecimals(1)
     panel:ControlHelp("#tacrp.client.hudscale.desc")
 
     header(panel, "#tacrp.client.hints") -- \nHints
@@ -1454,8 +1567,8 @@ local function menu_client_ti(panel)
         label = "#tacrp.client.disablesuicide", -- Disable Suicide Mode
         command = "tacrp_idunwannadie"
     })
-    ]]
     panel:ControlHelp("#tacrp.client.disablesuicide.desc")
+    ]]
     panel:AddControl("checkbox", {
         label = "#tacrp.client.drawholstered", -- Draw Holstered Weapons
         command = "tacrp_drawholsters"
@@ -1634,6 +1747,77 @@ local function menu_balance_ti(panel)
     panel:Help("#tacrp.balance.weapontier.desc2")
     panel:Help("#tacrp.balance.weapontier.desc3")
 
+    header(panel, "#tacrp.balance.recoil") -- \nRecoil
+    panel:AddControl("checkbox", {
+        label = "#tacrp.balance.bloommodrecoil", -- Bloom Modifies Recoil
+        command = "tacrp_altrecoil"
+    })
+    panel:ControlHelp("#tacrp.balance.bloommodrecoil.desc")
+    panel:AddControl("checkbox", {
+        label = "#tacrp.balance.recoilpattern", -- Recoil Patterns
+        command = "tacrp_recoilpattern"
+    })
+    panel:ControlHelp("#tacrp.balance.recoilpattern.desc")
+
+    header(panel, "#tacrp.balance.aiming") -- \nAiming
+    panel:AddControl("checkbox", {
+        label = "#tacrp.balance.crosshair", -- Enable Crosshair
+        command = "tacrp_crosshair"
+    })
+    panel:AddControl("checkbox", {
+        label = "#tacrp.balance.oldschoolscopes", -- Enable Old-School Scopes
+        command = "tacrp_oldschool"
+    })
+    panel:ControlHelp("#tacrp.balance.oldschoolscopes.desc")
+    panel:AddControl("checkbox", {
+        label = "#tacrp.balance.sway", -- Enable Sway
+        command = "tacrp_sway"
+    })
+    panel:ControlHelp("#tacrp.balance.sway.desc")
+    panel:AddControl("checkbox", {
+        label = "#tacrp.balance.freeaim", -- Enable Free Aim
+        command = "tacrp_freeaim"
+    })
+    panel:ControlHelp("#tacrp.balance.freeaim.desc")
+
+    header(panel, "#tacrp.balance.ammoreload") -- \nAmmo & Reloading
+    panel:AddControl("checkbox", {
+        label = "#tacrp.balance.infammo", -- Infinite Ammo
+        command = "tacrp_infiniteammo"
+    })
+    panel:ControlHelp("#tacrp.balance.infammo.desc")
+    panel:AddControl("checkbox", {
+        label = "#tacrp.balance.inflaunchers", -- Infinite Ammo
+        command = "tacrp_infinitelaunchers"
+    })
+    panel:ControlHelp("#tacrp.balance.inflaunchers.desc")
+    panel:AddControl("checkbox", {
+        label = "#tacrp.balance.infgren", -- Infinite Grenades
+        command = "tacrp_infinitegrenades"
+    })
+    panel:AddControl("checkbox", {
+        label = "#tacrp.balance.dumpammo", -- Dump Ammo In Magazines
+        command = "tacrp_reload_dump"
+    })
+    panel:ControlHelp("#tacrp.balance.dumpammo.desc")
+    panel:AddControl("checkbox", {
+        label = "#tacrp.balance.canjam", -- Automatically Clear Jams
+        command = "tacrp_can_jam"
+    })    
+	panel:AddControl("checkbox", {
+        label = "#tacrp.balance.autoclearjam", -- Automatically Clear Jams
+        command = "tacrp_jam_autoclear"
+    })
+	panel:ControlHelp("#tacrp.balance.autoclearjam.desc")
+    panel:AddControl("checkbox", {
+        label = "#tacrp.balance.expandammotype", -- Expanded Ammo Types
+        command = "tacrp_expandedammotypes"
+    })
+    panel:ControlHelp("#tacrp.balance.expandammotype.desc")
+end
+
+local function menu_multipliers_ti(panel)
+    header(panel, "#tacrp.mechanics.ballistics")
     panel:AddControl("slider", {
         label = "#tacrp.balance.dmg", -- Overall Damage
         command = "tacrp_mult_damage",
@@ -1687,19 +1871,29 @@ local function menu_balance_ti(panel)
         max = 2,
     })
     panel:ControlHelp("#tacrp.balance.headshotmult.desc")
-
-
-    header(panel, "#tacrp.balance.recoil") -- \nRecoil
-    panel:AddControl("checkbox", {
-        label = "#tacrp.balance.bloommodrecoil", -- Bloom Modifies Recoil
-        command = "tacrp_altrecoil"
+    panel:AddControl("slider", {
+        label = "#tacrp.balance.rpm", -- RPM
+        command = "tacrp_mult_rpm",
+        type = "float",
+        min = 0.5,
+        max = 1.5,
     })
-    panel:ControlHelp("#tacrp.balance.bloommodrecoil.desc")
-    panel:AddControl("checkbox", {
-        label = "#tacrp.balance.recoilpattern", -- Recoil Patterns
-        command = "tacrp_recoilpattern"
+    panel:AddControl("slider", {
+        label = "#tacrp.balance.deploytime", -- Deploy Time
+        command = "tacrp_mult_deploytime",
+        type = "float",
+        min = 0.25,
+        max = 2,
     })
-    panel:ControlHelp("#tacrp.balance.recoilpattern.desc")
+    panel:AddControl("slider", {
+        label = "#tacrp.balance.holstertime", -- Holster Time
+        command = "tacrp_mult_holstertime",
+        type = "float",
+        min = 0.25,
+        max = 2,
+    })
+
+    header(panel, "#tacrp.balance.recoil")
     panel:AddControl("slider", {
         label = "#tacrp.balance.recoilkick", -- Recoil Kick
         command = "tacrp_mult_recoil_kick",
@@ -1715,26 +1909,7 @@ local function menu_balance_ti(panel)
         max = 2,
     })
 
-    header(panel, "#tacrp.balance.aiming") -- \nAiming
-    panel:AddControl("checkbox", {
-        label = "#tacrp.balance.crosshair", -- Enable Crosshair
-        command = "tacrp_crosshair"
-    })
-    panel:AddControl("checkbox", {
-        label = "#tacrp.balance.oldschoolscopes", -- Enable Old-School Scopes
-        command = "tacrp_oldschool"
-    })
-    panel:ControlHelp("#tacrp.balance.oldschoolscopes.desc")
-    panel:AddControl("checkbox", {
-        label = "#tacrp.balance.sway", -- Enable Sway
-        command = "tacrp_sway"
-    })
-    panel:ControlHelp("#tacrp.balance.sway.desc")
-    panel:AddControl("checkbox", {
-        label = "#tacrp.balance.freeaim", -- Enable Free Aim
-        command = "tacrp_freeaim"
-    })
-    panel:ControlHelp("#tacrp.balance.freeaim.desc")
+    header(panel, "#tacrp.balance.aiming")
     panel:AddControl("slider", {
         label = "#tacrp.balance.adstime", -- Aim Down Sights Time Multiplier
         command = "tacrp_mult_aimdownsights",
@@ -1774,41 +1949,7 @@ local function menu_balance_ti(panel)
     })
     panel:ControlHelp("#tacrp.balance.shotgunspread.desc")
 
-
     header(panel, "#tacrp.balance.ammoreload") -- \nAmmo & Reloading
-    panel:AddControl("checkbox", {
-        label = "#tacrp.balance.infammo", -- Infinite Ammo
-        command = "tacrp_infiniteammo"
-    })
-    panel:ControlHelp("#tacrp.balance.infammo.desc")
-    panel:AddControl("checkbox", {
-        label = "#tacrp.balance.inflaunchers", -- Infinite Ammo
-        command = "tacrp_infinitelaunchers"
-    })
-    panel:ControlHelp("#tacrp.balance.inflaunchers.desc")
-    panel:AddControl("checkbox", {
-        label = "#tacrp.balance.infgren", -- Infinite Grenades
-        command = "tacrp_infinitegrenades"
-    })
-    panel:AddControl("checkbox", {
-        label = "#tacrp.balance.dumpammo", -- Dump Ammo In Magazines
-        command = "tacrp_reload_dump"
-    })
-    panel:ControlHelp("#tacrp.balance.dumpammo.desc")
-    panel:AddControl("checkbox", {
-        label = "#tacrp.balance.canjam", -- Automatically Clear Jams
-        command = "tacrp_can_jam"
-    })    
-	panel:AddControl("checkbox", {
-        label = "#tacrp.balance.autoclearjam", -- Automatically Clear Jams
-        command = "tacrp_jam_autoclear"
-    })
-	panel:ControlHelp("#tacrp.balance.autoclearjam.desc")
-    panel:AddControl("checkbox", {
-        label = "#tacrp.balance.expandammotype", -- Expanded Ammo Types
-        command = "tacrp_expandedammotypes"
-    })
-    panel:ControlHelp("#tacrp.balance.expandammotype.desc")
     panel:AddControl("slider", {
         label = "#tacrp.balance.defaultclipmult", -- Default Clip Multiplier
         command = "tacrp_defaultammo",
@@ -1823,7 +1964,6 @@ local function menu_balance_ti(panel)
         min = 0.5,
         max = 1.5,
     })
-    panel:ControlHelp("\n")
 end
 
 local function menu_mechanics_ti(panel)
@@ -1875,11 +2015,6 @@ local function menu_mechanics_ti(panel)
         label = "#tacrp.mechanics.penaltymove", -- Movement Penalty
         command = "tacrp_penalty_move"
     })
-    panel:ControlHelp("#tacrp.mechanics.penaltymove.desc")
-    panel:AddControl("checkbox", {
-        label = "#tacrp.mechanics.penaltyfire", -- Firing Movement Penalty
-        command = "tacrp_penalty_firing"
-    })
     panel:ControlHelp("#tacrp.mechanics.penaltyfire.desc")
     panel:AddControl("checkbox", {
         label = "#tacrp.mechanics.penaltyaim", -- Aiming Movement Penalty
@@ -1889,6 +2024,11 @@ local function menu_mechanics_ti(panel)
     panel:AddControl("checkbox", {
         label = "#tacrp.mechanics.penaltyreload", -- Reload Movement Penalty
         command = "tacrp_penalty_reload"
+    })
+    panel:ControlHelp("#tacrp.mechanics.penaltymove.desc")
+    panel:AddControl("checkbox", {
+        label = "#tacrp.mechanics.penaltyfire", -- Firing Movement Penalty
+        command = "tacrp_penalty_firing"
     })
     panel:ControlHelp("#tacrp.mechanics.penaltyreload.desc")
     panel:AddControl("checkbox", {
@@ -2189,6 +2329,9 @@ local clientmenus_ti = {
     },
     {
         text = "#tacrp.settings.server", func = menu_server_ti
+    },
+    {
+        text = "#tacrp.settings.multipliers", func = menu_multipliers_ti
     },
     {
         text = "#tacrp.settings.mechanics", func = menu_mechanics_ti

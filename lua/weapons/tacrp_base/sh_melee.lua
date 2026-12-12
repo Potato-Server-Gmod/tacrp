@@ -16,31 +16,25 @@ SWEP._Sound_MeleeHitBody = {
 
 function SWEP:Melee(alt)
     if !self:GetValue("CanMeleeAttack") then return end
-    if self:StillWaiting(false, true, true) then return end
-    if DarkRP and self:GetNWBool("TacRP_PoliceBiocode") and !self:GetOwner():isCP() then return end
+    if self:GetBiocodeLocked() then return end
+    if self:StillWaitingSuper() then return end
+    if self:GetNextMeleeTime() > CurTime() then return end
     -- if self:SprintLock() then return end
 
-    self.Primary.Automatic = true
-    self.Secondary.Automatic = true
-
-    self:SetCharge(false)
-
-    self:CancelReload()
-
+    self:CancelReload(false)
     self:ToggleBlindFire(TacRP.BLINDFIRE_NONE)
     self:ScopeToggle(0)
-
 
     local dmg = self:GetValue("MeleeDamage") * self:GetConfigDamageMultiplier()
     local range = self:GetValue("MeleeRange")
     local delay = self:GetValue("MeleeDelay")
     if alt then
-        self:PlayAnimation("melee2", 1, false, true)
+        self:PlayAnimation("melee2")
         -- self:GetOwner():DoAnimationEvent(self:GetValue("GestureBash2") or self:GetValue("GestureBash"))
         -- range = self:GetValue("Melee2Range") or range
         dmg = self:GetHeavyAttackDamage() * self:GetConfigDamageMultiplier()
     else
-        self:PlayAnimation("melee", 1, false, true)
+        self:PlayAnimation("melee")
         -- self:GetOwner():DoAnimationEvent(self:GetValue("GestureBash"))
     end
 
@@ -120,15 +114,20 @@ function SWEP:Melee(alt)
 
             if IsValid(tr.Entity) and self:GetValue("MeleeSlow") then
                 tr.Entity.TacRPBashSlow = true
-            end
-
-            if tr.HitGroup == HITGROUP_HEAD then
-                dmginfo:ScaleDamage(1.25)
+                if tr.Entity:IsNPC() then
+                    tr.Entity:SetSchedule(SCHED_COWER)
+                end
             end
 
             if IsValid(tr.Entity) then
                 --tr.Entity:TakeDamageInfo(dmginfo)
                 tr.Entity:DispatchTraceAttack(dmginfo, tr)
+            end
+
+            if self:GetJammed() or (self:GetReloadFinishTime() > 0 and self:GetEndReload() and self:GetReloadFinishTime() - CurTime() > 0.3 and self:GetReloadFinishTime() - CurTime() < 1) then
+                local t2 = self:PlayAnimation("jam", 1 / 3) or 0
+                self:GetOwner():DoCustomAnimEvent(PLAYERANIMEVENT_CANCEL_RELOAD, t2 * 1000)
+                self:SetJammed(false)
             end
 
             self:FireBullets({
@@ -156,13 +155,11 @@ function SWEP:Melee(alt)
                 self:EmitSound(self:ChooseSound(self:GetValue("Sound_MeleeSwing")), 75, 100, 1)
             end
         end
-
         self:GetOwner():LagCompensation(false)
     end, "Melee")
 
     self:SetLastMeleeTime(CurTime())
-    self:SetNextPrimaryFire(CurTime() + t)
-    self:SetNextSecondaryFire(CurTime() + t)
+    self:SetNextMeleeTime(CurTime() + t)
 end
 
 function SWEP:GetHeavyAttackDamage(base)

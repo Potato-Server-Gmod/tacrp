@@ -1062,11 +1062,6 @@ Notably, some weapons in the base pack are now Value grade, a new lowest grade t
 <p>Greetings all. Unfortunately the long-awaited post-apocalypse pack still isn't finished, but rest assured we are still working on it and it will see the light of day eventually.
 For now, enjoy a small-ish update that consists mostly of visual updates but also contains some fancy new content.</p>
 
-<h2>SIG SG 510 "Black Shark" One-Off Release</h2>
-<p><input type='submit' value='Open Workshop' onclick='console.log("RUNLUA:gui.OpenURL(\"https://steamcommunity.com/sharedfiles/filedetails/?id=3360753764\")")' /></p>
-<p>I made this in an afternoon on a whim; a customized SG 510 visually inspired by Battlefield Hardline's weird hybridized 510 and functionally inspired by the infamous "Rico Special" that was featured on Forgotten Weapons.
-Give it a whirl! Apologies in advance for the blindness and potential motion sickness.</p>
-
 <h3>Changelist:</h3>
 <ul>
 <li><b>Added:</b> (Base) ConVar to disable quick grenades (but this will make us sad).
@@ -1423,6 +1418,48 @@ It's not that dramatic.
 </ul>
 ]],
     },
+    {
+        Title = "Update 36 Patch 2",
+        Type = "Patch Notes",
+        Date = "2026-10-27",
+        Author = "8Z",
+        Major = false,
+        Summary = "M",
+        Contents = [[<body style="font-family:'Myriad Pro';color:white;font-size:125%;">
+<h3>Changelist</h3>
+<ul>
+<li><b>Added:</b> Support for burst fire of 5 rounds and above, with its own icon (contribution by UMP45).
+<li><b>Fixed:</b> Singleplayer customization and tactical toggle issues caused by recent update.
+<li><b>Fixed:</b> Dryfire animation playing when it shouldn't (contribution by UMP45).
+]],
+    },
+    {
+        Title = "Update 36 Patch 3",
+        Type = "Patch Notes",
+        Date = "11/5/2026",
+        Author = "VinierAardvark1",
+        Major = false,
+        Summary = "PHYSMODLAS!!!!! :)))))",
+        Contents = [[<body style="font-family:'Myriad Pro';color:white;font-size:125%;">
+<p>Hey all, VA1 here. This marks the first time I'll have written patch notes through an in-game newsletter system... pretty cool, honestly. I've been working on-and-off in the background for the past couple of years. Mostly stuff like localization edits, minor balance tweaks, and other such things. I know people tend to get excited when an addon they like gets updated, I do as well, but this update is nothing very noteworthy. Unless you're the kind of person that REALLY cares about the physics model on a gun. I don't know.</p>
+<h3>Changelist</h3>
+<ul>
+<li><b>Removed:</b> (Heavy Duty): Removed an experimental attachment that was accidentially left in. To those that have discovered and been using this... whoops! It will return elsewhere at a later date, I promise.
+</ul>
+<p>The following weapons have had their physics models tweaked and/or recreated:</p>
+<ul>
+<li><b>Fixed:</b> (TacRP Base): HK94
+<li><b>Fixed:</b> (Armalite Revolution): Gilboa DBR Snake, VLTOR SBR
+<li><b>Fixed:</b> (Exo Ops): Magpul Masada
+<li><b>Fixed:</b> (Heavy Duty): SPAS-12
+<li><b>Fixed:</b> (Iron Curtain): Galil ARM
+<li><b>Fixed:</b> (Scavenger's Spoils): FN MAG, Mosin-Nagant 91/30, Makarov PM, Remington 700 Obrez, SVT-40, Serbu Super Shorty, IMI Uzi, VKS Vykhlop
+<li><b>Fixed:</b> (Special Delivery): AAC Honey Badger, M1A1 Thompson
+</ul>
+<p>Big thanks to Sunw5w for creating an unofficial world model patch in the meantime!</p>
+<p>Maybe I'll push more minor updates in the future, maybe not. Hard to tell at the moment, as it is 1:13 AM as of writing these patch notes. Anyways, enjoy!</p>
+]],
+    },
 }
 TacRP.NewsRead = TacRP.NewsRead or {}
 TacRP.NewsFirstLoad = false
@@ -1588,7 +1625,7 @@ function TacRP.CreateNewsPanel(open)
         surface.SetDrawColor(c_bg)
         surface.DrawRect(0, 0, w, h)
         TacRP.DrawCorneredBox(0, 0, w, h, c_cnr)
-        draw.SimpleText("X", "TacRP_HD44780A00_5x8_4", w / 2, h / 2, c_txt, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        draw.SimpleText("X", "TacRP_LCD_4", w / 2, h / 2, c_txt, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
     end
     function close.DoClick()
         TacRP.RemoveNewsPanel()
@@ -1605,7 +1642,7 @@ function TacRP.CreateNewsPanel(open)
         surface.DrawRect(0, 0, w, h)
         TacRP.DrawCorneredBox(0, 0, w, h, c_cnr)
         if self:GetChecked() then
-            draw.SimpleText("O", "TacRP_HD44780A00_5x8_4", w / 2, h / 2, c_txt, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            draw.SimpleText("O", "TacRP_LCD_4", w / 2, h / 2, c_txt, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
         end
     end
     local cvarback = vgui.Create("DPanel", TacRP.NewsPanel)
@@ -1616,7 +1653,7 @@ function TacRP.CreateNewsPanel(open)
         surface.DrawRect(0, 0, w, h)
         TacRP.DrawCorneredBox(0, 0, w, h)
 
-        draw.SimpleText("Only notify on major news/updates", "TacRP_Myriad_Pro_8", w / 2, h / 2, color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        draw.SimpleText("Only notify on major news/updates", "TacRP_STD_8", w / 2, h / 2, color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
     end
 
     local y_title = TacRP.SS(2)
@@ -1628,7 +1665,7 @@ function TacRP.CreateNewsPanel(open)
         surface.SetDrawColor(c_bg)
         surface.DrawRect(0, y_title, w, h - y_title)
         TacRP.DrawCorneredBox(0, y_title, w, h - y_title)
-        draw.SimpleText("Tactical RP Newsletter", "TacRP_Myriad_Pro_20", w / 2, TacRP.SS(2), color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
+        draw.SimpleText("Tactical RP Newsletter", "TacRP_STD_20", w / 2, TacRP.SS(2), color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
     end
 
     local bottom = vgui.Create("DPanel", TacRP.NewsPanel)
@@ -1648,15 +1685,15 @@ function TacRP.CreateNewsPanel(open)
         end
 
         if text then
-            draw.SimpleText(text, "TacRP_Myriad_Pro_6", TacRP.SS(4), h / 2, color_white, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            draw.SimpleText(text, "TacRP_STD_6", TacRP.SS(4), h / 2, color_white, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
         end
 
         local branch = tostring(BRANCH)
         if branch == "unknown" then branch = "main" end
 
-        draw.SimpleText("GMod Branch: " .. branch, "TacRP_Myriad_Pro_6", w - TacRP.SS(4), h / 2, color_white, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
+        draw.SimpleText("GMod Branch: " .. branch, "TacRP_STD_6", w - TacRP.SS(4), h / 2, color_white, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
 
-        draw.SimpleText(TacRP.NewsResult, "TacRP_Myriad_Pro_6", w  / 2, h / 2, color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        draw.SimpleText(TacRP.NewsResult, "TacRP_STD_6", w  / 2, h / 2, color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
     end
 
     local newspanel = vgui.Create("DScrollPanel", TacRP.NewsPanel)
@@ -1675,12 +1712,12 @@ function TacRP.CreateNewsPanel(open)
         local c_bg, c_txt = TacRP.GetPanelColor("bg2", self:IsHovered()), TacRP.GetPanelColor("text", self:IsHovered())
         surface.SetDrawColor(c_bg)
         surface.DrawRect(0, 0, w, h)
-        draw.SimpleText("↑", "TacRP_HD44780A00_5x8_4", w / 2, h / 2, c_txt, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        draw.SimpleText("↑", "TacRP_LCD_4", w / 2, h / 2, c_txt, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
     end
     function sbar.btnDown:Paint(w, h)
         local c_bg, c_txt = TacRP.GetPanelColor("bg2", self:IsHovered()), TacRP.GetPanelColor("text", self:IsHovered())        surface.SetDrawColor(c_bg)
         surface.DrawRect(0, 0, w, h)
-        draw.SimpleText("↓", "TacRP_HD44780A00_5x8_4", w / 2, h / 2, c_txt, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        draw.SimpleText("↓", "TacRP_LCD_4", w / 2, h / 2, c_txt, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
     end
     function sbar.btnGrip:Paint(w, h)
         local c_bg, c_cnr = TacRP.GetPanelColor("bg2", self:IsHovered()), TacRP.GetPanelColor("corner", self:IsHovered())        surface.SetDrawColor(c_bg)
@@ -1699,7 +1736,7 @@ function TacRP.CreateNewsPanel(open)
             local data = v
             local btn = newslist:Add("DButton")
             if data.Summary then
-                btn.TextLines = TacRP.MultiLineText(data.Summary, w_list - TacRP.SS(4), "TacRP_Myriad_Pro_6")
+                btn.TextLines = TacRP.MultiLineText(data.Summary, w_list - TacRP.SS(4), "TacRP_STD_6")
                 btn:SetSize(w_list, h_entry + #btn.TextLines * TacRP.SS(6.5))
             else
                 btn:SetSize(w_list, h_entry)
@@ -1718,15 +1755,15 @@ function TacRP.CreateNewsPanel(open)
 
                 if !TacRP.NewsRead[data.Key] then
                     local c_glow = TacRP.GetPanelColor("text_glow", self3:IsHovered() and !down, down)
-                    draw.SimpleText(data.Title, "TacRP_Myriad_Pro_8_Glow", TacRP.SS(2), TacRP.SS(2), c_glow, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
+                    draw.SimpleText(data.Title, "TacRP_STD_8G", TacRP.SS(2), TacRP.SS(2), c_glow, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
                 end
-                draw.SimpleText(data.Title, "TacRP_Myriad_Pro_8", TacRP.SS(2), TacRP.SS(2), c_txt, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
-                draw.SimpleText(data.Date or "Unknown Date", "TacRP_Myriad_Pro_6", w - TacRP.SS(2) - 12, TacRP.SS(9.5), c_txt, TEXT_ALIGN_RIGHT, TEXT_ALIGN_TOP)
-                draw.SimpleText((data.Type or "Article") .. ((data.Link or data.Hyperlink) and " (Web)" or ""), "TacRP_Myriad_Pro_6", TacRP.SS(2), TacRP.SS(9.5), c_txt, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
+                draw.SimpleText(data.Title, "TacRP_STD_8", TacRP.SS(2), TacRP.SS(2), c_txt, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
+                draw.SimpleText(data.Date or "Unknown Date", "TacRP_STD_6", w - TacRP.SS(2) - 12, TacRP.SS(9.5), c_txt, TEXT_ALIGN_RIGHT, TEXT_ALIGN_TOP)
+                draw.SimpleText((data.Type or "Article") .. ((data.Link or data.Hyperlink) and " (Web)" or ""), "TacRP_STD_6", TacRP.SS(2), TacRP.SS(9.5), c_txt, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
 
                 if btn.TextLines then
                     for j, text in ipairs(btn.TextLines) do
-                        draw.SimpleText(text, "TacRP_Myriad_Pro_6", TacRP.SS(2), TacRP.SS(16) + (j - 1) * TacRP.SS(6.5), c_txt, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
+                        draw.SimpleText(text, "TacRP_STD_6", TacRP.SS(2), TacRP.SS(16) + (j - 1) * TacRP.SS(6.5), c_txt, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
                     end
                 end
             end
@@ -1781,7 +1818,7 @@ function TacRP.CreateNewsPanel(open)
                 surface.SetDrawColor(c_bg)
                 surface.DrawRect(0, 0, w, h)
                 TacRP.DrawCorneredBox(0, 0, w, h, TacRP.GetPanelColor("corner", hover))
-                draw.SimpleText("HOME", "TacRP_HD44780A00_5x8_4", w / 2, h / 2, c_txt, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+                draw.SimpleText("HOME", "TacRP_LCD_4", w / 2, h / 2, c_txt, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
             end
             function homebutton.DoClick(self2)
                 homebutton.Page:OpenURL(pagelink)
@@ -1801,11 +1838,11 @@ function TacRP.CreateNewsPanel(open)
                     if self2:IsHovered() then
                         c = Color(100, 100, 255)
                     end
-                    draw.SimpleText(self2.Hyperlink, "TacRP_Myriad_Pro_6", w / 2, h / 2, c, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+                    draw.SimpleText(self2.Hyperlink, "TacRP_STD_6", w / 2, h / 2, c, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
 
                     DisableClipping(true)
-                    draw.SimpleText("Embedded browers do not work on your branch of GMod.", "TacRP_Myriad_Pro_8", w / 2, h + TacRP.SS(96), color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-                    draw.SimpleText("Click here to open the tab in the overlay.", "TacRP_Myriad_Pro_8", w / 2, h + TacRP.SS(106), color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+                    draw.SimpleText("Embedded browers do not work on your branch of GMod.", "TacRP_STD_8", w / 2, h + TacRP.SS(96), color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+                    draw.SimpleText("Click here to open the tab in the overlay.", "TacRP_STD_8", w / 2, h + TacRP.SS(106), color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
                     DisableClipping(false)
                 end
                 function linkbutton.DoClick(self2)
@@ -1824,10 +1861,10 @@ function TacRP.CreateNewsPanel(open)
                     if self2:IsHovered() then
                         c = Color(100, 100, 255)
                     end
-                    draw.SimpleText(self2.Hyperlink, "TacRP_Myriad_Pro_6", w / 2, h / 2, c, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+                    draw.SimpleText(self2.Hyperlink, "TacRP_STD_6", w / 2, h / 2, c, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
 
                     DisableClipping(true)
-                    draw.SimpleText("If the page does not load, click the link at the top to open externally.", "TacRP_Myriad_Pro_8", w / 2, h + TacRP.SS(96), color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+                    draw.SimpleText("If the page does not load, click the link at the top to open externally.", "TacRP_STD_8", w / 2, h + TacRP.SS(96), color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
                     DisableClipping(false)
                 end
                 function linkbutton.DoClick(self2)
@@ -1858,7 +1895,7 @@ function TacRP.CreateNewsPanel(open)
             local c_txt = TacRP.GetPanelColor("text")
 
             local page_title = vgui.Create("DLabel", self)
-            page_title:SetFont("TacRP_Myriad_Pro_20")
+            page_title:SetFont("TacRP_STD_20")
             page_title:SetTextColor(c_txt)
             page_title:SetText(data.Title)
             page_title:SizeToContents()
@@ -1875,14 +1912,14 @@ function TacRP.CreateNewsPanel(open)
             end
 
             local page_type = vgui.Create("DLabel", page_subtitle)
-            page_type:SetFont("TacRP_Myriad_Pro_12")
+            page_type:SetFont("TacRP_STD_12")
             page_type:SetTextColor(c_txt)
             page_type:SetText((data.Type or "Article") .. (data.Author and (" • " .. data.Author) or ""))
             page_type:SizeToContents()
             page_type:Dock(LEFT)
 
             local page_date = vgui.Create("DLabel", page_subtitle)
-            page_date:SetFont("TacRP_Myriad_Pro_12")
+            page_date:SetFont("TacRP_STD_12")
             page_date:SetTextColor(c_txt)
             page_date:SetText(data.Date or "Unknown Date")
             page_date:SizeToContents()

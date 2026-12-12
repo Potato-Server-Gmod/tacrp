@@ -1,7 +1,7 @@
 ATT.PrintName = "att.melee_spec_charge.name"
 ATT.FullName = "att.melee_spec_charge.name.full"
 ATT.Icon = Material("entities/tacrp_att_melee_spec_charge.png", "mips smooth")
-ATT.Description = "att.melee_spec_charge.name.desc"
+ATT.Description = "att.melee_spec_charge.desc"
 ATT.Pros = { "att.pro.melee_spec_charge1", "att.pro.melee_spec_charge2", "att.pro.melee_spec_charge3", "att.pro.melee_spec_charge4" }
 ATT.Cons = { "stat.meleerechargerate" }
 
@@ -108,7 +108,7 @@ local function chargemelee(self)
         * (1 + self:GetOwner():GetNWFloat("TacRPChargeStrength", 0) ^ 1.5 * 2)
     local range = 200
     self:GetOwner():DoAnimationEvent(ACT_HL2MP_GESTURE_RANGE_ATTACK_MELEE2)
-    self:PlayAnimation("melee2", 1, false, true)
+    self:PlayAnimation("melee2")
 
     local filter = {self:GetOwner()}
 
@@ -293,13 +293,13 @@ function ATT.TacticalDraw(self)
             local c_bg, c_cnr, c_txt = TacRP.GetPanelColors(curmode == i, curmode == i)
             surface.SetDrawColor(c_bg)
             TacRP.DrawCorneredBox(x + (i / modecount * w) + (i * TacRP.SS(0.5)), y - TacRP.SS(45), w_mode, TacRP.SS(6), c_cnr)
-            draw.SimpleText(TacRP:GetPhrase("hint.melee_charge." .. i .. ".name"), "TacRP_HD44780A00_5x8_4", x + (i / modecount * w) + (i * TacRP.SS(0.5)) + w_mode / 2, y - TacRP.SS(45 - 3), c_txt, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            draw.SimpleText(TacRP.GetPhrase("hint.melee_charge." .. i .. ".name"), "TacRP_HD44780A00_5x8_4", x + (i / modecount * w) + (i * TacRP.SS(0.5)) + w_mode / 2, y - TacRP.SS(45 - 3), c_txt, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
         end
 
         surface.SetDrawColor(0, 0, 0, 240)
         TacRP.DrawCorneredBox(x, y - TacRP.SS(38), w, TacRP.SS(24))
 
-        local desc = TacRP.MultiLineText(TacRP:GetPhrase("hint.melee_charge." .. curmode .. ".desc"), w - TacRP.SS(6), "TacRP_Myriad_Pro_6")
+        local desc = TacRP.MultiLineText(TacRP.GetPhrase("hint.melee_charge." .. curmode .. ".desc"), w - TacRP.SS(6), "TacRP_Myriad_Pro_6")
         for j, text in ipairs(desc or {}) do
             draw.SimpleText(text, "TacRP_Myriad_Pro_6", x + TacRP.SS(3), y - TacRP.SS(38 - 2) + (j - 1) * TacRP.SS(6.5), color_white, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
         end
@@ -312,7 +312,7 @@ function ATT.TacticalDraw(self)
     local c_bg, c_cnr, c_txt = TacRP.GetPanelColors(chargin, chargin)
     surface.SetDrawColor(c_bg)
     TacRP.DrawCorneredBox(x + w / 2 - w / 6, y - TacRP.SS(12), w / 3, TacRP.SS(9), c_cnr)
-    draw.SimpleText(TacRP:GetPhrase("hint.melee_charge." .. curmode .. ".name"), "TacRP_HD44780A00_5x8_6", x + w / 2, y - TacRP.SS(8), c_txt, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+    draw.SimpleText(TacRP.GetPhrase("hint.melee_charge." .. curmode .. ".name"), "TacRP_HD44780A00_5x8_6", x + w / 2, y - TacRP.SS(8), c_txt, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
 
     if chargin then
         c = math.Clamp((ply:GetNWFloat("TacRPChargeTime", 0) + chargestats(ply, stat_dur) - CurTime()) / chargestats(ply, stat_dur), 0, 1)
@@ -406,7 +406,7 @@ hook.Add("Move", "TacRP_Charge", function(ply, mv)
         local addspeed = wishspeed - currentspeed
 
         if addspeed > 0 then
-            accelspeed = math.min(addspeed, flAccelerate * FrameTime() * wishspeed) -- * player->m_surfaceFriction but it seems like it's 1 by default?
+            local accelspeed = math.min(addspeed, flAccelerate * FrameTime() * wishspeed) -- * player->m_surfaceFriction but it seems like it's 1 by default?
 
             mv:SetVelocity(mv:GetVelocity() + accelspeed * wishdir)
         end
@@ -570,7 +570,11 @@ hook.Add("FinishMove", "TacRP_Charge", function(ply, mv)
                         ent.TacRPNextChargeHit = CurTime() + 0.3
                         ply.TacRPGrace = CurTime() + 0.15
                     end
-                    util.ScreenShake(tr.HitPos, 10, 125, 0.25, 750)
+
+                    if tr and tr.Hit then
+                        util.ScreenShake(tr.HitPos, 10, 125, 0.25, 750)
+                    end
+                        
                     ply:EmitSound("physics/body/body_medium_impact_hard" .. math.random(1, 6) .. ".wav")
                 end
             end

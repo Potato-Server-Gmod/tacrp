@@ -1,18 +1,20 @@
 function SWEP:PlayAnimation(seq, mult, lock, doidle)
+    local vm = self:GetVM()
+    if not vm then return end
+    if not vm:IsValid() then return end
+
     mult = mult or 1
     lock = lock or false
+    if doidle == nil then
+        doidle = true
+    end
     local anim = self:TranslateSequence(seq)
-    doidle = doidle or false
     local reverse = false
 
     if mult < 0 then
         reverse = true
         mult = -mult
     end
-
-    local vm = self:GetVM()
-
-    if !IsValid(vm) then return end
 
     if isstring(anim) then
         seq = vm:LookupSequence(anim)
@@ -24,12 +26,13 @@ function SWEP:PlayAnimation(seq, mult, lock, doidle)
     self.CurrentSeqeunce = seq
 
     local time = vm:SequenceDuration(seq)
-
     time = time * mult
-
     vm:SendViewModelMatchingSequence(seq)
 
-    if reverse then
+    if mult == 0 then
+        vm:SetCycle(0)
+        vm:SetPlaybackRate(mult)
+    elseif reverse then
         vm:SetCycle(1)
         vm:SetPlaybackRate(-1 / mult)
     else
@@ -39,14 +42,6 @@ function SWEP:PlayAnimation(seq, mult, lock, doidle)
 
     if lock then
         self:SetAnimLockTime(CurTime() + time)
-        if self:GetValue("DualAkimbo") then
-            self:SetNextSecondaryFire(CurTime() + time)
-        end
-    else
-        self:SetAnimLockTime(0)
-        if self:GetValue("DualAkimbo") then
-            self:SetNextSecondaryFire(0)
-        end
     end
 
     if doidle and !self.NoIdle then
@@ -74,38 +69,35 @@ end
 function SWEP:Idle()
     if self:GetPrimedGrenade() then return end
 
-    local leftEmpty = self:Clip1() == 0
-    local rightEmpty = self:GetValue("DualAkimbo") and self:Clip2() == 0
+    local jammed = self:GetJammed()
+    local akimbo = self:GetValue("DualAkimbo")
+    local left_empty = jammed or self:A_GetClip( false ) == 0
+    local right_empty = akimbo and (jammed or self:A_GetClip( true ) == 0)
 
     if self:GetBlindFire() then
-        if leftEmpty and (!self:GetValue("DualAkimbo") or rightEmpty) then
-            // Both guns empty (or not DualAkimbo)
-            self:PlayAnimation("blind_dryfire", 0, false, false)
+        if left_empty then
+            self:PlayAnimation("blind_dryfire", 0)
         else
             self:PlayAnimation("blind_idle")
         end
-    else
-        if self:GetValue("DualAkimbo") then
-            if leftEmpty and rightEmpty then
-                // Both guns empty
-                self:PlayAnimation("dryfire", 0, false, false)
-            elseif leftEmpty and self:HasSequence("idle_left_empty") then
-                // Only left gun empty
-                self:PlayAnimation("idle_left_empty")
-            elseif rightEmpty and self:HasSequence("idle_right_empty") then
-                // Only right gun empty
-                self:PlayAnimation("idle_right_empty")
-            else
-                self:PlayAnimation("idle")
-            end
+    elseif akimbo then
+        if left_empty and right_empty then
+            self:PlayAnimation("dryfire", 0)
+        -- TODO PLEASE get rid of these HasSequence checks
+        elseif left_empty and self:HasSequence("idle_left_empty") then
+            self:PlayAnimation("idle_left_empty")
+        elseif right_empty and self:HasSequence("idle_right_empty") then
+            self:PlayAnimation("idle_right_empty")
         else
-            if leftEmpty then
-                self:PlayAnimation("dryfire", 0, false, false)
-            else
-                self:PlayAnimation("idle")
-            end
+            self:PlayAnimation("idle")
+        end
+    else
+        if left_empty then
+            self:PlayAnimation("dryfire", 0)
+        else
+            self:PlayAnimation("idle")
         end
     end
 
-    self:SetReady(true)
+    self:SetNextIdle( math.huge )
 end

@@ -1,21 +1,20 @@
+local SINGLEPLAYER = game.SinglePlayer()
 function SWEP:DoDeployAnimation()
+    local ct = CurTime()
+    local t = 0
     if self:GetReloading() and self:GetValue("MidReload") and !self:GetValue("ShotgunReload") and self:HasSequence("midreload") then
-        local t = self:PlayAnimation("midreload", self:GetValue("ReloadTimeMult"), true, true)
+        t = self:PlayAnimation("midreload", self:GetValue("ReloadTimeMult"))
 
-        self:SetReloadFinishTime(CurTime() + t)
+        self:SetReloadFinishTime( ct + t )
     else
         self:SetReloading(false)
         if self:GetValue("TryUnholster") then
-            self:PlayAnimation("unholster", self:GetValue("DeployTimeMult") * self:GetValue("UnholsterTimeMult"), true, true)
+            t = self:PlayAnimation("unholster", self:GetValue("DeployTimeMult") * self:GetValue("UnholsterTimeMult"))
         else
-            -- if self:GetReady() then
-            --     self:PlayAnimation("unholster", self:GetValue("DeployTimeMult"), true, true)
-            -- else
-            --     self:PlayAnimation("deploy", self:GetValue("DeployTimeMult"), true, true)
-            -- end
-            self:PlayAnimation("deploy", self:GetValue("DeployTimeMult"), true, true)
+            t = self:PlayAnimation("deploy", self:GetValue("DeployTimeMult"))
         end
     end
+    self:SetAnimLockTime( ct + t * self.DeployEarlyFraction )
 end
 
 function SWEP:Deploy()
@@ -42,9 +41,7 @@ function SWEP:Deploy()
     self:SetLastScopeTime(0)
     self:SetHolsterTime(0)
     self:SetPrimedGrenade(false)
-    self:SetBlindFireFinishTime(0)
     -- self:SetJammed(false)
-    self:SetCharge(false)
 
     self:SetBurstCount(0)
     self:SetBurstCount2(0)
@@ -78,12 +75,12 @@ function SWEP:Deploy()
         self:SetupModel(true)
         self:SetupModel(false)
         self.LastHintLife = CurTime()
-    elseif !game.SinglePlayer() then
+    elseif !SINGLEPLAYER then
         self:DoBodygroups(true) -- Not sure why this is necessary
         self:DoBodygroups(false)
     end
 
-    if (game.SinglePlayer() or CLIENT) and !TacRP.NewsPopup and TacRP.ConVars["checknews"]:GetBool() then
+    if (SINGLEPLAYER or CLIENT) and !TacRP.NewsPopup and TacRP.ConVars["checknews"]:GetBool() then
         TacRP.NewsPopup = true
         RunConsoleCommand("tacrp_news_check")
     end
@@ -117,7 +114,7 @@ local v1 = Vector(1, 1, 1)
 local a0 = Angle(0, 0, 0)
 
 function SWEP:ClientHolster()
-    if game.SinglePlayer() then
+    if SINGLEPLAYER then
         self:CallOnClient("ClientHolster")
     end
 
@@ -135,7 +132,7 @@ function SWEP:ClientHolster()
 end
 
 function SWEP:Holster(wep)
-    if game.SinglePlayer() and CLIENT then return end
+    if SINGLEPLAYER and CLIENT then return end
 
     if CLIENT and self:GetOwner() != LocalPlayer() then return end
 
@@ -144,6 +141,7 @@ function SWEP:Holster(wep)
     end
 
     self:SetCustomize(false)
+    self:SetPrimedGrenade(false)
 
     if self:GetReloading() then
         if self:GetValue("ShotgunReload") then
@@ -154,7 +152,6 @@ function SWEP:Holster(wep)
             self:CancelReload(false)
         end
     end
-
 
     if self:GetHolsterTime() > CurTime() then return false end -- or self:GetPrimedGrenade()
 
@@ -173,7 +170,7 @@ function SWEP:Holster(wep)
             net.Broadcast()
         end
 
-        if game.SinglePlayer() then
+        if SINGLEPLAYER then
             self:CallOnClient("KillModel")
         else
             if CLIENT then
@@ -198,9 +195,10 @@ function SWEP:Holster(wep)
             reverse = -1
         end
 
-        local animation = self:PlayAnimation(anim, self:GetValue("HolsterTimeMult") * reverse, true, true)
-        self:SetHolsterTime(CurTime() + (animation or 0))
+        local t = self:PlayAnimation(anim, self:GetValue("HolsterTimeMult") * reverse, false, true) or 0
+        self:SetHolsterTime(CurTime() + t * self.HolsterEarlyFraction)
         self:SetHolsterEntity(wep)
+        self:SetAnimLockTime( math.huge )
 
         self:SetScopeLevel(0)
         self:KillTimers()
@@ -270,7 +268,7 @@ end
 function SWEP:ClientInitialize()
     if SERVER then return end
 
-    if game.SinglePlayer() and SERVER and IsValid(self:GetOwner()) and self:GetOwner():IsPlayer() then
+    if SINGLEPLAYER and SERVER and IsValid(self:GetOwner()) and self:GetOwner():IsPlayer() then
         self:CallOnClient("ClientInitialize")
     end
 
@@ -286,24 +284,11 @@ function SWEP:ClientInitialize()
 end
 
 function SWEP:SetBaseSettings()
-    if game.SinglePlayer() and SERVER and IsValid(self:GetOwner()) and self:GetOwner():IsPlayer() then
+    if SINGLEPLAYER and SERVER and IsValid(self:GetOwner()) and self:GetOwner():IsPlayer() then
         self:CallOnClient("SetBaseSettings")
     end
 
-    local fm = self:GetCurrentFiremode()
-    if fm != 1 then
-        if self:GetValue("RunawayBurst") and fm < 0 and !self:GetValue("AutoBurst") then
-            self.Primary.Automatic = false
-        else
-            self.Primary.Automatic = true
-        end
-    else
-        self.Primary.Automatic = false
-    end
-
-    // DualAkimbo: Secondary.Automatic mirrors Primary.Automatic
     if self:GetValue("DualAkimbo") then
-        self.Secondary.Automatic = self.Primary.Automatic
         self.Secondary.ClipSize = self:GetCapacity2()
     end
 
@@ -387,9 +372,24 @@ function SWEP:OnRemove()
 end
 
 function SWEP:EquipAmmo(ply)
-    local ammotype = self.Primary.Ammo
-    if ammotype == "" then return end
+    local ammotype = self:GetPrimaryAmmoType()
+    if ammotype == -1 then return end
 
-    local supplyamount = self.GaveDefaultAmmo and self:Clip1() or math.ceil(math.max(1, self.Primary.ClipSize) * TacRP.ConVars["defaultammo"]:GetFloat())
-    ply:GiveAmmo(supplyamount, ammotype)
+    if self.PrimaryGrenade then
+        ply:GiveAmmo( 1, ammotype )
+        return
+    end
+
+    if self.GaveDefaultAmmo then
+        ply:GiveAmmo(
+            math.max( 0, self:A_GetClip(false) ) + math.max( 0, self:A_GetClip(true) ),
+            ammotype
+        )
+        return
+    end
+
+    ply:GiveAmmo(
+        math.ceil( math.max( 0, self.Primary.ClipSize ) * TacRP.ConVars["defaultammo"]:GetFloat() ),
+        ammotype
+    )
 end

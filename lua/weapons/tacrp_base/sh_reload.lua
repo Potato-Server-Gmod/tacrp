@@ -1,50 +1,42 @@
-function SWEP:Reload(force)
-    force = force or false
-
-    if self:GetOwner():IsNPC() then
+function SWEP:Reload()
+    local owner = self:GetOwner()
+    if owner:IsNPC() then
         self:NPC_Reload()
         return
     end
 
-    if self:GetValue("Firemodes") and self:GetOwner():KeyDown(IN_USE) and self:GetOwner():KeyPressed(IN_RELOAD) and self:GetFiremodeAmount() > 1 and !self:GetSafe() then
-        self:SwitchFiremode()
-        self:EmitSound("tacrp/weapons/pdw/fire_select-1.wav", 75, 100, 1, CHAN_ITEM)
+    if owner:KeyDown(IN_USE) and owner:KeyDown(IN_RELOAD)
+        and self:GetValue("Firemodes") and self:GetFiremodeAmount() > 1 then
+        if owner:KeyPressed(IN_RELOAD) then
+            self:SwitchFiremode()
+            self:EmitSound("tacrp/weapons/pdw/fire_select-1.wav", 75, 100, 1, CHAN_ITEM)
+            self:SetAnimLockTime( CurTime() + 0.2 )
+        end
         return
     end
 
     local stop = self:RunHook("Hook_PreReload")
     if stop then return end
 
-    if !self:GetOwner():KeyPressed(IN_RELOAD) and !force then
-        return
-    end
-
-    if self:StillWaiting(true) then return end
+    if self:StillWaiting() then return end
 
     if self:GetJammed() then
-        local t = self:PlayAnimation("jam", 0.75, true, true) or 0
-        self:GetOwner():DoCustomAnimEvent(PLAYERANIMEVENT_CANCEL_RELOAD, t * 1000)
+        local t = self:PlayAnimation("jam", 0.75, true) or 0
+        owner:DoCustomAnimEvent(PLAYERANIMEVENT_CANCEL_RELOAD, t * 1000)
         self:SetJammed(false)
-        self:SetCharge(false)
         return
     end
 
     if !self:CanReloadInSprint() and self:GetIsSprinting() then return end
-    if self:GetCapacity() <= 0 then return end
 
-    // For DualAkimbo, check if both magazines are full
-    if self:GetValue("DualAkimbo") then
-        if self:Clip1() >= self:GetCapacity() and self:Clip2() >= self:GetCapacity2() then return end
-    else
-        if self:Clip1() >= self:GetCapacity() then return end
-    end
-
+    local akimbo = self:GetValue("DualAkimbo")
+    if self:A_GetMaxClip( false ) <= 0
+        and (not akimbo or self:A_GetMaxClip( true ) <= 0) then return end
+    if self:A_GetClip( false ) >= self:A_GetMaxClip( false )
+        and (not akimbo or self:A_GetClip( true ) >= self:A_GetMaxClip( true )) then return end
     if self:Ammo1() <= 0 and !self:GetInfiniteAmmo() then return end
 
-    self:ToggleBlindFire(TacRP.BLINDFIRE_NONE)
-
-    local mult = self:GetValue("ReloadTimeMult") / TacRP.ConVars["mult_reloadspeed"]:GetFloat()
-
+    local mult = self:GetValue("ReloadTimeMult")
     local anim = "reload"
 
     if self:GetValue("ShotgunReload") then
@@ -63,95 +55,65 @@ function SWEP:Reload(force)
         end
     end
 
-    local t = self:PlayAnimation(anim, mult, true, true)
+    local t = self:PlayAnimation(anim, mult, true)
 
-    self:GetOwner():DoCustomAnimEvent(PLAYERANIMEVENT_RELOAD, t * 1000)
+    owner:DoCustomAnimEvent(PLAYERANIMEVENT_RELOAD, t * 1000)
 
     if SERVER then
         self:SetTimer(self.DropMagazineTime * mult, function()
-            self:DropMagazine()
+            self:DropMagazine( false )
+            if akimbo then
+                self:DropMagazine( true )
+            end
         end, "DropMagazine")
     end
 
+    self:ToggleBlindFire(TacRP.BLINDFIRE_NONE)
     self:SetLoadedRounds(self:Clip1())
-
+    self:SetBurstCount( 0 )
+    self:SetBurstCount2( 0 )
     self:SetReloading(true)
     self:SetEndReload(false)
-
     self:SetEmptyReload(self:GetValue("ShotgunNoReverseStart") or self:Clip1() == 0)
-
     self:DoBulletBodygroups()
-
     self:RunHook("Hook_StartReload")
-
     self:SetReloadFinishTime(CurTime() + (t * 0.95))
 end
 
-function SWEP:DropMagazine()
-    -- if !IsFirstTimePredicted() and !game.SinglePlayer() then return end
-    if self:GetValue("DropMagazineModel") and TacRP.ConVars["dropmagazinemodel"]:GetBool() then
-        local isDualAkimbo = self:GetValue("DualAkimbo")
-        local dropamt = math.floor(self:Clip1() / self:GetValue("DropMagazineAmount"))
-        local clip1 = self:Clip1()
-        local clip2 = isDualAkimbo and self:Clip2() or 0
-        for i = 1, self:GetValue("DropMagazineAmount") do
-            local mag = ents.Create("TacRP_droppedmag")
-
-            if IsValid(mag) then
-                local bone = "ValveBiped.Bip01_R_Hand"
-                if i == 2 then bone = "ValveBiped.Bip01_L_Hand" end
-                local matrix = self:GetOwner():GetBoneMatrix(self:GetOwner():LookupBone(bone) or -1)
-                local pos, ang
-                if matrix then
-                    pos = matrix:GetTranslation()
-                    ang = matrix:GetAngles()
-                else
-                    pos = self:GetOwner():EyePos() - (self:GetOwner():EyeAngles():Up() * 8)
-                    ang = self:GetOwner():EyeAngles()
-                end
-
-                mag:SetPos(pos)
-                mag:SetAngles(ang)
-                mag.Model = self:GetValue("DropMagazineModel")
-                mag.ImpactType = self:GetValue("DropMagazineImpact")
-                mag:SetOwner(self:GetOwner())
-                if TacRP.ConVars["reload_dump"]:GetBool() then
-                    // For DualAkimbo: right hand (i=1) drops clip2, left hand (i=2) drops clip1
-                    local amt = 0
-                    if isDualAkimbo then
-                        if i == 1 then
-                            // Right hand drops right gun's magazine (Clip2)
-                            amt = clip2
-                            clip2 = 0
-                        else
-                            // Left hand drops left gun's magazine (Clip1)
-                            amt = clip1
-                            clip1 = 0
-                        end
-                    else
-                        if clip1 > 0 then
-                            amt = (i == self:GetValue("DropMagazineAmount") and clip1) or dropamt
-                            clip1 = clip1 - amt
-                        end
-                    end
-
-                    if amt > 0 and !self:GetInfiniteAmmo() then
-                        mag.AmmoType = self:GetAmmoType()
-                        mag.AmmoCount = amt
-                    end
-                end
-                mag:Spawn()
-
-                local phys = mag:GetPhysicsObject()
-
-                if IsValid(phys) then
-                    phys:AddAngleVelocity(Vector(math.Rand(-300, 300), math.Rand(-300, 300), math.Rand(-300, 300)))
-                end
-            end
+function SWEP:DropMagazine( gun2 )
+    if not TacRP.ConVars["dropmagazinemodel"]:GetBool() then return end
+    local model = self:GetValue("DropMagazineModel")
+    if not model then return end
+    
+    local mag = ents.Create("TacRP_droppedmag")
+    if mag:IsValid() then
+        local bone = gun2 and "ValveBiped.Bip01_L_Hand" or "ValveBiped.Bip01_R_Hand"
+        local matrix = self:GetOwner():GetBoneMatrix(self:GetOwner():LookupBone(bone) or -1)
+        local pos, ang
+        if matrix then
+            pos = matrix:GetTranslation()
+            ang = matrix:GetAngles()
+        else
+            pos = self:GetOwner():EyePos() - (self:GetOwner():EyeAngles():Up() * 8)
+            ang = self:GetOwner():EyeAngles()
         end
-        self:SetClip1(clip1)
-        if isDualAkimbo then
-            self:SetClip2(clip2)
+
+        mag:SetPos(pos)
+        mag:SetAngles(ang)
+        mag.Model = model
+        mag.ImpactType = self:GetValue("DropMagazineImpact")
+        mag:SetOwner(self:GetOwner())
+        if TacRP.ConVars["reload_dump"]:GetBool() then
+            local lose = self:A_GetClip( gun2 )
+            mag.AmmoType = self:GetAmmoType()
+            mag.AmmoCount = lose
+            self:A_SetClip( gun2, 0 )
+        end
+        mag:Spawn()
+
+        local phys = mag:GetPhysicsObject()
+        if phys:IsValid() then
+            phys:AddAngleVelocity(Vector(math.Rand(-300, 300), math.Rand(-300, 300), math.Rand(-300, 300)))
         end
     end
 end
@@ -186,21 +148,23 @@ function SWEP:RestoreClip(amt)
 end
 
 function SWEP:Unload(ammotype)
-    self:GetOwner():GiveAmmo(self:Clip1(), ammotype or self.Primary.Ammo)
+    ammotype = ammotype or self:GetPrimaryAmmoType()
+    local ply = self:GetOwner()
+    ply:GiveAmmo(math.max(0, self:Clip1()), ammotype)
     self:SetClip1(0)
 end
 
 function SWEP:EndReload()
     if self:GetValue("ShotgunReload") then
-        local mult = self:GetValue("ReloadTimeMult") / TacRP.ConVars["mult_reloadspeed"]:GetFloat()
+        local mult = self:GetValue("ReloadTimeMult")
         if self:Clip1() >= self:GetCapacity() or (!self:GetInfiniteAmmo() and self:Ammo1() == 0) or self:GetEndReload() then
 
             local cancellable = TacRP.ConVars["reload_sg_cancel"]:GetBool() and !self:GetValue("ShotgunFullCancel")
             local t = 1
             if !self.ShotgunNoReverseStart and (self:Clip1() == self:GetLoadedRounds() or !self:GetEmptyReload()) then
-                t = self:PlayAnimation("reload_start", -0.75 * mult, !cancellable, true)
+                t = self:PlayAnimation("reload_start", -0.75 * mult, !cancellable)
             else
-                t = self:PlayAnimation("reload_finish", mult, !cancellable, true)
+                t = self:PlayAnimation("reload_finish", mult, !cancellable)
             end
             self:GetOwner():DoCustomAnimEvent(PLAYERANIMEVENT_RELOAD_END, t * 1000)
 
@@ -254,47 +218,55 @@ function SWEP:EndReload()
     end
 end
 
-function SWEP:CancelReload(doanims, keeptime)
-    if self:GetReloading() then
+function SWEP:CancelReload(do_finish_anim, dont_reset_lock)
+    if not self:GetReloading() then
+        return
+    end
 
-        self:RunHook("Hook_CancelReload")
+    local reset_lock = not dont_reset_lock
+    if reset_lock and self:A_GetClip(false) < self:A_GetMaxClip(false) and (not akimbo or self:A_GetClip(true) < self:A_GetMaxClip(true)) then
+        self:SetAnimLockTime(0)
+    else
+        reset_lock = false
+    end
 
-        local stop = false
+    self:RunHook("Hook_CancelReload")
 
-        if doanims then
-            if self:GetValue("ShotgunReload") then
-                local mult = self:GetValue("ReloadTimeMult") / TacRP.ConVars["mult_reloadspeed"]:GetFloat()
-                local t = 1
-                if self.CurrentAnimation == "reload_start" and self.ShotgunReloadCompleteStart then
-                    self:SetEndReload(true)
-                elseif self:Clip1() == self:GetLoadedRounds() and !self.ShotgunNoReverseStart then
-                    t = self:PlayAnimation("reload_start", -0.75 * mult, true, true)
-                    stop = true
-                else
-                    t = self:PlayAnimation("reload_finish", mult, true, true)
-                    stop = true
-                end
-                self:GetOwner():DoCustomAnimEvent(PLAYERANIMEVENT_RELOAD_END, t * 1000)
+    local stop = false
+
+    if reset_lock and do_finish_anim then
+        if self:GetValue("ShotgunReload") then
+            local mult = self:GetValue("ReloadTimeMult")
+            local t = 1
+            if self.CurrentAnimation == "reload_start" and self.ShotgunReloadCompleteStart then
+                self:SetEndReload(true)
+            elseif self:Clip1() == self:GetLoadedRounds() and not self.ShotgunNoReverseStart then
+                t = self:PlayAnimation("reload_start", -0.75 * mult, true)
+                stop = true
             else
-                self:Idle()
+                t = self:PlayAnimation("reload_finish", mult, true)
                 stop = true
             end
+            self:GetOwner():DoCustomAnimEvent(PLAYERANIMEVENT_RELOAD_END, t * 1000)
         else
+            self:Idle()
             stop = true
         end
+    else
+        stop = true
+    end
 
-        if stop then
-            self:KillTimer("SetLoadedRounds")
-            self:KillTimer("ShotgunRestoreClip")
-            self:KillTimer("ReloadUpIn")
-            self:KillTimer("DropMagazine")
-            self:SetReloading(false)
+    if stop then
+        self:KillTimer("SetLoadedRounds")
+        self:KillTimer("ShotgunRestoreClip")
+        self:KillTimer("ReloadUpIn")
+        self:KillTimer("DropMagazine")
+        self:SetReloading(false)
+        self:SetNthShot(0)
+        self:DoBulletBodygroups()
+        if reset_lock then
             self:SetEndReload(false)
-            self:SetNthShot(0)
-            self:DoBulletBodygroups()
-            if !keeptime then
-                self:SetReloadFinishTime(0)
-            end
+            self:SetReloadFinishTime(0)
         end
     end
 end
@@ -323,6 +295,14 @@ function SWEP:GetCapacity(base)
         return self:GetBaseValue("ClipSize")
     else
         return self:GetValue("ClipSize")
+    end
+end
+
+function SWEP:GetCapacity2(base)
+    if base then
+        return self:GetBaseValue("ClipSize2")
+    else
+        return self:GetValue("ClipSize2")
     end
 end
 

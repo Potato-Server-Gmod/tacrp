@@ -6,7 +6,7 @@ TacRP.Attachments_Count = 0
 TacRP.Attachments_Bits = 16
 
 function TacRP.InvalidateCache()
-    for _, e in pairs(ents.GetAll()) do
+    for _, e in ents.Iterator() do
         if e:IsWeapon() and e.ArcticTacRP then
             e:InvalidateCache()
             e:SetBaseSettings()
@@ -35,7 +35,7 @@ function TacRP.LoadAtt(atttbl, shortname, id)
         if attent.Icon and attent.Icon.GetTexture and attent.Icon:GetTexture( "$basetexture" ) then
             attent.IconOverride = string.Replace( attent.Icon:GetTexture( "$basetexture" ):GetName() .. ".png", "0001010", "" )
         end
-        attent.PrintName = TacRP:GetAttName(shortname, true) or atttbl.FullName or atttbl.PrintName or shortname
+        attent.PrintName = TacRP.GetAttName(shortname, true) or atttbl.FullName or atttbl.PrintName or shortname
         attent.Spawnable = true
         attent.AdminOnly = atttbl.AdminOnly or false
         attent.AttToGive = shortname
@@ -91,8 +91,6 @@ function TacRP.LoadAtts()
 
     TacRP.Attachments_Bits = math.min(math.ceil(math.log(TacRP.Attachments_Count + 1, 2)), 32)
     hook.Run("TacRP_LoadAtts")
-
-    TacRP.InvalidateCache()
 end
 
 function TacRP.GetAttTable(name)

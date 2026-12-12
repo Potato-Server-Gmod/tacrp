@@ -1,11 +1,11 @@
-function SWEP:GetReloadTime(base)
-    local vm = self:GetVM()
+function SWEP:GetReloadTime(base, vm)
+    local vm = vm or self:GetVM()
     local valfunc = base and self.GetBaseValue or self.GetValue
 
     if !valfunc(self, "ShotgunReload") then
         local seq = vm:LookupSequence(self:TranslateSequence("reload"))
         local basetime = vm:SequenceDuration(seq)
-        local mult = valfunc(self, "ReloadTimeMult") / TacRP.ConVars["mult_reloadspeed"]:GetFloat()
+        local mult = valfunc(self, "ReloadTimeMult")
 
         return basetime * mult
     else
@@ -17,7 +17,7 @@ function SWEP:GetReloadTime(base)
         local time_2 = valfunc(self, "ShotgunUpInTime") --vm:SequenceDuration(seq2)
         local time_3 = vm:SequenceDuration(seq3)
 
-        local mult = valfunc(self, "ReloadTimeMult") / TacRP.ConVars["mult_reloadspeed"]:GetFloat()
+        local mult = valfunc(self, "ReloadTimeMult")
 
         local basetime = time_1 + (time_2 * valfunc(self, "ClipSize")) + time_3
 
@@ -29,8 +29,8 @@ function SWEP:GetReloadTime(base)
     end
 end
 
-function SWEP:GetDeployTime(base)
-    local vm = self:GetVM()
+function SWEP:GetDeployTime(base, vm)
+    local vm = vm or self:GetVM()
     local valfunc = base and self.GetBaseValue or self.GetValue
 
     local anim = "deploy"
@@ -44,11 +44,11 @@ function SWEP:GetDeployTime(base)
     local seq = vm:LookupSequence(self:TranslateSequence(anim))
     local basetime = vm:SequenceDuration(seq)
 
-    return basetime * mult
+    return basetime * mult * self.DeployEarlyFraction
 end
 
-function SWEP:CalcHolsterTime(base)
-    local vm = self:GetVM()
+function SWEP:CalcHolsterTime(base, vm)
+    local vm = vm or self:GetVM()
     local valfunc = base and self.GetBaseValue or self.GetValue
 
     local anim = "holster"
@@ -61,19 +61,7 @@ function SWEP:CalcHolsterTime(base)
     local seq = vm:LookupSequence(self:TranslateSequence(anim))
     local basetime = vm:SequenceDuration(seq)
 
-    return basetime * mult
-end
-
-function SWEP:GetMuzzleVelocity(base)
-    local valfunc = base and self.GetBaseValue or self.GetValue
-
-    local basetime = valfunc(self, "MuzzleVelocity")
-
-    if valfunc(self, "ShootEnt") then
-        basetime = valfunc(self, "ShootEntForce")
-    end
-
-    return math.ceil(0.3048 * basetime / 12)
+    return basetime * mult * self.HolsterEarlyFraction
 end
 
 -- function SWEP:GetMeanShotsToFail(base)
@@ -713,14 +701,12 @@ SWEP.StatDisplay = {
         AggregateFunction = function(self, base, val)
             if !self:HasFiremode(-1) then return end
             local valfunc = base and self.GetBaseValue or self.GetValue
-            local cfm = self:GetFiremodeBurstLength()
-            local delay = 60 / ( valfunc(self, "RPM") * valfunc(self, "RPMMultBurst") ) -- delay
-            local nerd = 0
-            nerd = nerd + (delay * (cfm-1))
-            nerd = nerd + math.max( delay, valfunc(self, "PostBurstDelay") )
-            nerd = nerd / cfm
-            nerd = 60 / nerd
-            return math.Round( nerd )
+            local burst = self:GetFiremodeBurstLength()
+            local delay = 60 / ( valfunc(self, "RPM") * valfunc(self, "RPMMultBurst") )
+            local peak = (delay * burst)
+            peak = peak + valfunc(self, "PostBurstDelay")
+            peak = peak / burst
+            return math.Round( 60 / peak )
         end,
         --DefaultValue = 0,
     },
@@ -755,9 +741,9 @@ SWEP.StatDisplay = {
         Value = "PostBurstDelay",
         AggregateFunction = function(self, base, val)
             if !self:HasFiremode(-1) then return end
-            return math.Round(val, 2)
+            return math.ceil(val*1000)
         end,
-        Unit = "unit.second",
+        Unit = "unit.millisecond",
         LowerIsBetter = true,
         DefaultValue = 0,
     },
@@ -869,13 +855,20 @@ SWEP.StatDisplay = {
     {
         Name = "stat.muzzlevelocity",
         Description = "stat.muzzlevelocity.desc",
+        Value = "MuzzleVelocity",
         AggregateFunction = function(self, base, val)
-            return math.Round(self:GetMuzzleVelocity(base), 2)
+            local valfunc = base and self.GetBaseValue or self.GetValue
+            local velocity = valfunc(self, "MuzzleVelocity")
+            if valfunc(self, "ShootEnt") then
+                velocity = valfunc(self, "ShootEntForce")
+            end
+            return velocity
+        end,
+        DisplayFunction = function(self, base, val)
+            return self:RangeUnitize(val) .. "/s"
         end,
         ConVarCheck = "tacrp_physbullet",
-        Value = "MuzzleVelocity",
         LowerIsBetter = false,
-        Unit = "unit.mps",
     },
     {
         Name = "stat.penetration",
@@ -942,7 +935,8 @@ SWEP.StatDisplay = {
         Description = "stat.recoilspread2.desc",
         AggregateFunction = function(self, base, val)
             if !self:UseAltRecoil(base) then return end
-            return math.Round(val * (base and self:GetBaseValue("RecoilAltMultiplier") or self:GetValue("RecoilAltMultiplier")), 2)
+            local valfunc = base and self.GetBaseValue or self.GetValue
+            return math.Round(val * valfunc(self, "RecoilAltMultiplier"), 2)
         end,
         Unit = nil,
         Value = "RecoilSpreadPenalty",
@@ -964,14 +958,17 @@ SWEP.StatDisplay = {
         Name = "stat.recoilresettime",
         Description = "stat.recoilresettime.desc",
         Value = "RecoilResetTime",
+        AggregateFunction = function(self, base, val)
+            return math.ceil(self:GetRecoilResetTime(base)*1000)
+        end,
         LowerIsBetter = true,
-        Unit = "s",
+        Unit = "ms",
     },
     {
         Name = "stat.recoilmaximum",
         Description = "stat.recoilmaximum.desc",
         Value = "RecoilMaximum",
-        LowerIsBetter = true,
+        LowerIsBetter = false,
     },
     {
         Name = "stat.recoilfirstshot",
@@ -1147,7 +1144,6 @@ SWEP.StatDisplay = {
             return math.max(0, math.Round(val, 1))
         end,
         LowerIsBetter = true,
-        -- HideIfSame = true,
         ConVarCheck = "tacrp_freeaim",
     },
     {
@@ -1159,7 +1155,6 @@ SWEP.StatDisplay = {
         Unit = "°",
         Value = "MidAirSpreadPenalty",
         LowerIsBetter = true,
-        -- HideIfSame = true,
     },
     {
         Name = "stat.hipfirespread",
@@ -1170,7 +1165,16 @@ SWEP.StatDisplay = {
         Unit = "°",
         Value = "HipFireSpreadPenalty",
         LowerIsBetter = true,
-        -- HideIfSame = true,
+    },
+    {
+        Name = "stat.movespread",
+        Description = "stat.movespread.desc",
+        AggregateFunction = function(self, base, val)
+            return math.Round(math.deg(val), 1)
+        end,
+        Unit = "°",
+        Value = "MoveSpreadPenalty",
+        LowerIsBetter = true,
     },
     {
         Name = "spacer.sway",
@@ -1232,9 +1236,9 @@ SWEP.StatDisplay = {
         Description = "stat.quickscope.desc",
         Value = "QuickScopeSpreadPenalty",
         AggregateFunction = function(self, base, val)
-            return math.Round(math.deg(val) * 60, 1)
+            return math.Round(math.deg(val), 1)
         end,
-        Unit = "′",
+        Unit = "°",
         LowerIsBetter = true,
     },
     {
@@ -1311,6 +1315,17 @@ SWEP.StatDisplayMelee = {
         AggregateFunction = function(self, base, val)
             return math.floor(val * self:GetConfigDamageMultiplier())
         end,
+    },
+    {
+        Name = "stat.deploytime",
+        Description = "stat.deploytime.desc",
+        AggregateFunction = function(self, base, val)
+            return math.Round(self:GetDeployTime(base), 2)
+        end,
+        Value = "DeployTimeMult",
+        LowerIsBetter = true,
+        -- HideIfSame = true,
+        Unit = "unit.second",
     },
     {
         Name = "stat.meleeattacktime",
@@ -1422,7 +1437,7 @@ SWEP.StatDisplayMelee = {
         Value = "MeleeThrowForce",
         ValueCheck = "ThrowAttack",
         AggregateFunction = function(self, base, val)
-            return math.Round(0.3048 * self:GetMeleePerkVelocity(base) / 12, 1)
+            return math.Round(TacRP.HUToM * self:GetMeleePerkVelocity(base), 1)
         end,
         Unit = "unit.mps",
     },

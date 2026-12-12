@@ -411,7 +411,7 @@ ATT.Mult_Range_Max = 0.3
 
 ATT.Mult_HipFireSpreadPenalty = 0.25
 ATT.Mult_MidAirSpreadPenalty = 0
-ATT.Mult_MovingSpreadPenalty = 0
+ATT.Mult_MoveSpreadPenalty = 0
 
 ATT.Add_Spread = 0.02
 ATT.Add_ShotgunPelletSpread = 0.03
@@ -765,9 +765,9 @@ ATT.Hook_PreReload = function(wep)
 
     if SERVER then
         wep:SetNWInt("TacRP_RouletteShot", math.random(1, wep:GetBaseValue("ClipSize")))
-        wep:PlayAnimation("jam", 1, true, true)
-        wep:SetNextPrimaryFire(CurTime() + 1)
-        wep:GetOwner():DoAnimationEvent(ACT_HL2MP_GESTURE_RANGE_ATTACK_SLAM)
+        local t = wep:PlayAnimation("jam", 1, true)
+        wep:SetNextPrimaryFire(CurTime() + t)
+        wep:GetOwner():DoCustomAnimEvent(PLAYERANIMEVENT_RELOAD_LOOP, t * 1000)
     end
     return true
 end
@@ -790,11 +790,11 @@ ATT.Hook_PreShoot = function(wep)
         else
             wep:PlayAnimation("dryfire")
         end
-        wep:EmitSound(wep:GetValue("Sound_DryFire"), 75, 100, 1, CHAN_BODY)
+        wep:EmitSound(wep:GetValue("Sound_DryFire"), 80, 100, 1, CHAN_WEAPON)
         wep:SetBurstCount(0)
         wep:SetNthShot(wep:GetNthShot() + 1)
-        wep:SetNextPrimaryFire(CurTime() + (60 / wep:GetValue("RPM")))
-        wep:GetOwner():DoAnimationEvent(ACT_HL2MP_GESTURE_RANGE_ATTACK_PISTOL)
+        wep:SetNextPrimaryFire(CurTime() + (60 / wep:GetRPM()))
+        wep:GetOwner():DoCustomAnimEvent(PLAYERANIMEVENT_ATTACK_PRIMARY, 0)
 
         return true
     end
@@ -1325,8 +1325,8 @@ ATT.Category = {"ammo_rifle", "ammo_sniper", "ammo_amr", "ammo_rifle_sub", "ammo
 ATT.SortOrder = 1.5
 
 ATT.Add_Penetration = 10
-ATT.Add_RecoilFirstShotMult = 1
-ATT.Add_RecoilMaximum = 2
+ATT.Mult_RecoilFirstShotMult = 1.5
+ATT.Add_RecoilStability = -0.05
 ATT.Add_ArmorPenetration = 0.05
 
 TacRP.LoadAtt(ATT, "ammo_tmj")
@@ -1427,7 +1427,7 @@ ATT.Hook_PreShoot = function(wep)
         wep:SetNextPrimaryFire(CurTime() + math.max(60 / wep:GetValue("RPM"), 1))
         wep:GetOwner():DoAnimationEvent(ACT_HL2MP_GESTURE_RANGE_ATTACK_PISTOL)
 
-        wep:TakePrimaryAmmo(wep:GetValue("AmmoPerShot"))
+        wep:A_TakeAmmo( false, wep:GetValue("AmmoPerShot") )
 
         return true
     else

@@ -6,6 +6,9 @@ SWEP.AdminOnly = false
 SWEP.PrintName = "Arctic's Tactical RP Base"
 SWEP.Category = "Tactical RP"
 
+SWEP.SubCatType = "Special Weapon"
+SWEP.SubCatTier = "Exotic"
+
 SWEP.Description = ""
 SWEP.Description_Quote = nil // Italics, always on last line. Make sure to save some space for it (may overlap)
 
@@ -227,13 +230,13 @@ SWEP.HolsterAng = Angle(0, 0, 0)
 SWEP.HolsterModel = nil // string, model.
 
 SWEP.SightMidPoint = {
-    Pos = Vector(-1, 15, -6),
-    Ang = Angle(0, 0, -45)
+    Pos = Vector(-1, -2, -2),
+    Ang = Angle(6, 0, 12)
 }
 
 SWEP.SprintMidPoint = {
-    Pos = Vector(4, 10, 2),
-    Ang = Angle(0, -10, -45)
+    Pos = Vector(4, 4, 8),
+    Ang = Angle(22, -23, -22)
 }
 
 SWEP.NearWallPos = Vector(0, 6, 0)
@@ -307,6 +310,8 @@ SWEP.SupplyAmmoAmount = false // overrides clipsize/ammo for ammo pickups
 SWEP.SupplyLimit = 1 // Multiplier for supply ammo
 
 SWEP.TryUnholster = false // if we have an "unholster" animation use it instead of "deploy"
+SWEP.DeployEarlyFraction = 0.9
+SWEP.HolsterEarlyFraction = 0.5
 
 SWEP.ShotgunReload = false
 SWEP.ShotgunThreeload = true // use those stupid 3 shot reload animations
@@ -453,63 +458,6 @@ SWEP.Akimbo = false
 SWEP.DualAkimbo = false
 SWEP.ClipSize2 = 0  // Magazine size for right gun
 
-// For DualAkimbo: redistribute magazine extension bonuses across both guns
-// Note: Func_ modifiers are ADDED to cached values, so we subtract to reduce
-function SWEP:Func_ClipSize(modifiers)
-    if !self.DualAkimbo then return end
-    // Gather the total Add_ClipSize from attachments
-    local totalAdd = 0
-    for slot, slottbl in pairs(self.Attachments) do
-        if !slottbl.Installed then continue end
-        local atttbl = TacRP.GetAttTable(slottbl.Installed)
-        if atttbl["Add_ClipSize"] then
-            totalAdd = totalAdd + atttbl["Add_ClipSize"]
-        end
-    end
-    // Subtract half (floor) so left gun gets ceil(total/2)
-    // cache has full totalAdd, we subtract floor(total/2) so result is ceil(total/2)
-    modifiers.add = modifiers.add - math.floor(totalAdd / 2)
-end
-
-function SWEP:Func_Spread(modifiers)
-    // DualAkimbo weapons can't ADS; their base Spread IS their hipfire spread,
-    // so route it through the hipfire multiplier instead of the ADS one.
-    if self:GetBaseValue("DualAkimbo") then
-        modifiers.mul = modifiers.mul * TacRP.ConVars["mult_spread_hip"]:GetFloat()
-    else
-        modifiers.mul = modifiers.mul * TacRP.ConVars["mult_spread_ads"]:GetFloat()
-    end
-end
-
-function SWEP:Func_HipFireSpreadPenalty(modifiers)
-    modifiers.mul = modifiers.mul * TacRP.ConVars["mult_spread_hip"]:GetFloat()
-end
-
-function SWEP:Func_ShotgunPelletSpread(modifiers)
-    modifiers.mul = modifiers.mul * TacRP.ConVars["mult_spread_shotgun"]:GetFloat()
-end
-
-function SWEP:Func_ClipSize2(modifiers)
-    if !self.DualAkimbo then return end
-    // ClipSize2 gets the same bonuses as ClipSize would get
-    // We need to manually gather Add_ClipSize and Mult_ClipSize from attachments
-    local totalAdd = 0
-    local totalMult = 1
-    for slot, slottbl in pairs(self.Attachments) do
-        if !slottbl.Installed then continue end
-        local atttbl = TacRP.GetAttTable(slottbl.Installed)
-        if atttbl["Add_ClipSize"] then
-            totalAdd = totalAdd + atttbl["Add_ClipSize"]
-        end
-        if atttbl["Mult_ClipSize"] then
-            totalMult = totalMult * atttbl["Mult_ClipSize"]
-        end
-    end
-    // Give half (rounded up) to right gun
-    modifiers.add = modifiers.add + math.ceil(totalAdd / 2)
-    modifiers.mul = modifiers.mul * totalMult
-end
-
 // attachments
 
 SWEP.AttachmentElements = nil
@@ -564,11 +512,15 @@ SWEP.AccurateCrosshair = true
 SWEP.DrawWeaponInfoBox = false
 SWEP.UseHands = true
 
+SWEP.Grenade_Delay = 1.5
+SWEP.Grenade_ThrowDelay = 0.75
+SWEP.Grenade_AnimLockTime = 1
+
 SWEP.Shields = {}
 
 SWEP.CurrentAnimation = ""
 
-SWEP.Primary.Automatic = false
+SWEP.Primary.Automatic = true
 SWEP.Primary.ClipSize = 0
 SWEP.Primary.Ammo = ""
 SWEP.Primary.DefaultClip = 0
@@ -626,71 +578,65 @@ end
 autoinclude(searchdir)
 
 function SWEP:SetupDataTables()
-    self:NetworkVar("Float", 0, "RecoilAmount")
-    self:NetworkVar("Float", 1, "AnimLockTime")
-    self:NetworkVar("Float", 2, "NextIdle")
-    self:NetworkVar("Float", 3, "LastRecoilTime")
-    self:NetworkVar("Float", 4, "RecoilDirection")
-    self:NetworkVar("Float", 5, "SprintAmount")
-    self:NetworkVar("Float", 6, "SprintLockTime")
-    self:NetworkVar("Float", 7, "LastScopeTime")
-    self:NetworkVar("Float", 8, "LastMeleeTime")
-    self:NetworkVar("Float", 9, "PrimedGrenadeTime")
-    self:NetworkVar("Float", 10, "StartPrimedGrenadeTime")
-    self:NetworkVar("Float", 11, "ReloadFinishTime")
-    self:NetworkVar("Float", 12, "NWSightAmount")
-    self:NetworkVar("Float", 13, "BlindFireFinishTime")
-    self:NetworkVar("Float", 14, "HolsterTime")
-    self:NetworkVar("Float", 15, "NWLastProceduralFireTime")
-    self:NetworkVar("Float", 16, "NWHoldBreathAmount")
-    self:NetworkVar("Float", 17, "Breath")
-    self:NetworkVar("Float", 18, "LockOnStartTime")
+    self:NetworkVar("Float", "RecoilAmount")
+    self:NetworkVar("Float", "AnimLockTime")
+    self:NetworkVar("Float", "NextIdle")
+    self:NetworkVar("Float", "LastRecoilTime")
+    self:NetworkVar("Float", "RecoilDirection")
+    self:NetworkVar("Float", "SprintAmount")
+    self:NetworkVar("Float", "SprintLockTime")
+    self:NetworkVar("Float", "LastScopeTime")
+    self:NetworkVar("Float", "LastMeleeTime")
+    self:NetworkVar("Float", "NextGrenadeTime")
+    self:NetworkVar("Float", "ThrowGrenadeTime")
+    self:NetworkVar("Float", "ReloadFinishTime")
+    self:NetworkVar("Float", "NWSightAmount")
+    self:NetworkVar("Float", "HolsterTime")
+    self:NetworkVar("Float", "NWHoldBreathAmount")
+    self:NetworkVar("Float", "Breath")
+    self:NetworkVar("Float", "LockOnStartTime")
+    self:NetworkVar("Float", "NextMeleeTime")
 
-    self:NetworkVar("Int", 0, "BurstCount")
-    self:NetworkVar("Int", 1, "ScopeLevel")
-    self:NetworkVar("Int", 2, "NthShot")
-    self:NetworkVar("Int", 3, "LoadedRounds")
-    self:NetworkVar("Int", 4, "Firemode")
-    self:NetworkVar("Int", 5, "PatternCount")
-    self:NetworkVar("Int", 6, "BurstCount2")  // Right gun burst tracking for DualAkimbo
-    self:NetworkVar("Int", 7, "NthShot2")     // Right gun shot counter for DualAkimbo
+    self:NetworkVar("Int", "BurstCount")
+    self:NetworkVar("Int", "ScopeLevel")
+    self:NetworkVar("Int", "NthShot")
+    self:NetworkVar("Int", "LoadedRounds")
+    self:NetworkVar("Int", "Firemode")
+    self:NetworkVar("Int", "PatternCount")
+    self:NetworkVar("Int", "BurstCount2")  // Right gun burst tracking for DualAkimbo
+    self:NetworkVar("Int", "NthShot2")     // Right gun shot counter for DualAkimbo
 
-    self:NetworkVar("Bool", 0, "Customize")
-    self:NetworkVar("Bool", 1, "Reloading")
-    self:NetworkVar("Bool", 2, "BlindFire")
-    self:NetworkVar("Bool", 3, "EndReload")
-    self:NetworkVar("Bool", 4, "PrimedGrenade")
-    self:NetworkVar("Bool", 5, "Safe")
-    self:NetworkVar("Bool", 6, "BlindFireLeft")
-    self:NetworkVar("Bool", 7, "Tactical")
-    self:NetworkVar("Bool", 8, "Charge")
-    self:NetworkVar("Bool", 9, "NWPeeking")
-    self:NetworkVar("Bool", 10, "BlindFireRight") // bleh, but actually less networking load than using an integer (32 bit)
-    self:NetworkVar("Bool", 11, "Jammed")
-    self:NetworkVar("Bool", 12, "Ready")
-    self:NetworkVar("Bool", 13, "InBipod")
-    self:NetworkVar("Bool", 14, "OutOfBreath")
-    self:NetworkVar("Bool", 15, "HoldingBreath")
-    self:NetworkVar("Bool", 16, "LastWasSprinting")
-    self:NetworkVar("Bool", 17, "EmptyReload")
-    self:NetworkVar("Bool", 18, "LastFiredRight") // For DualAkimbo tracer origin prediction
-    self:NetworkVar("Bool", 19, "OBANextRight") // One-Button Akimbo alternating state (semi/burst)
+    self:NetworkVar("Bool", "Customize")
+    self:NetworkVar("Bool", "Reloading")
+    self:NetworkVar("Bool", "BlindFire")
+    self:NetworkVar("Bool", "EndReload")
+    self:NetworkVar("Bool", "PrimedGrenade")
+    self:NetworkVar("Bool", "Safe")
+    self:NetworkVar("Bool", "BlindFireLeft")
+    self:NetworkVar("Bool", "Tactical")
+    self:NetworkVar("Bool", "NWPeeking")
+    self:NetworkVar("Bool", "BlindFireRight") // bleh, but actually less networking load than using an integer (32 bit)
+    self:NetworkVar("Bool", "Jammed")
+    self:NetworkVar("Bool", "InBipod")
+    self:NetworkVar("Bool", "OutOfBreath")
+    self:NetworkVar("Bool", "HoldingBreath")
+    self:NetworkVar("Bool", "LastWasSprinting")
+    self:NetworkVar("Bool", "EmptyReload")
 
-    self:NetworkVar("Angle", 0, "FreeAimAngle")
-    self:NetworkVar("Angle", 1, "LastAimAngle")
-    self:NetworkVar("Angle", 2, "BipodAngle")
+    self:NetworkVar("Angle", "FreeAimAngle")
+    self:NetworkVar("Angle", "LastAimAngle")
+    self:NetworkVar("Angle", "BipodAngle")
 
-    self:NetworkVar("Vector", 0, "BipodPos")
+    self:NetworkVar("Vector", "BipodPos")
 
-    self:NetworkVar("Entity", 0, "HolsterEntity")
-    self:NetworkVar("Entity", 1, "CornershotEntity")
-    self:NetworkVar("Entity", 2, "LockOnEntity")
+    self:NetworkVar("Entity", "HolsterEntity")
+    self:NetworkVar("Entity", "CornershotEntity")
+    self:NetworkVar("Entity", "LockOnEntity")
 
     self:SetFreeAimAngle(Angle())
     self:SetLastAimAngle(Angle())
     self:SetFiremode(1)
     self:SetTactical(true)
-    self:SetReady(false)
     self:SetBreath(1)
     self:SetHoldBreathAmount(0)
     self:SetLastWasSprinting(false)
@@ -699,31 +645,33 @@ function SWEP:SetupDataTables()
     self:SetLockOnStartTime(0)
 end
 
+SWEP.StartPrimedGrenadeTime = 0
+function SWEP:GetStartPrimedGrenadeTime()
+    return self.StartPrimedGrenadeTime
+end
+function SWEP:SetStartPrimedGrenadeTime( value )
+    self.StartPrimedGrenadeTime = value
+end
+
+SWEP.LastProceduralFireTime = 0
+function SWEP:GetLastProceduralFireTime()
+    return self.LastProceduralFireTime
+end
+function SWEP:SetLastProceduralFireTime( value )
+    self.LastProceduralFireTime = value
+end
+
 function SWEP:OnDrop(owner)
-    if self.PreviousZoom and IsValid(owner) then
+    if self.PreviousZoom and IsValid(owner) and owner:IsPlayer() then
         owner:SetCanZoom(true)
     end
-    self:SetReady(false)
 end
 
-function SWEP:IsOneButtonAkimbo()
-    if !self:GetValue("DualAkimbo") then return false end
-    local owner = self:GetOwner()
-    return TacRP.ConVars["onebutton_akimbo"]:GetBool() or owner:GetInfoNum("tacrp_onebutton_akimbo_client", 0) != 0
-end
-
-function SWEP:SecondaryAttack()
-    if self:GetValue("DualAkimbo") and !self:IsOneButtonAkimbo() then
-        self:SecondaryShoot()
-        return
-    end
-    if self:IsOneButtonAkimbo() and self:GetValue("CanMeleeAttack") then
-        self:SetSafe(false)
-        self:Melee()
-        return
-    end
-    self:RunHook("Hook_SecondaryAttack")
-    return
+function SWEP:GetPrintName()
+    return TacRP.GetPhrase("wep." .. self.ClassName .. ".name.full")
+        or TacRP.GetPhrase("wep." .. self.ClassName .. ".name")
+        or self:GetValue("FullName")
+        or self:GetValue("PrintName")
 end
 
 local function clunpredictvar(tbl, name, varname, default)
@@ -744,5 +692,4 @@ end
 
 clunpredictvar(SWEP, "SightAmount", "NWSightAmount", 0)
 -- clunpredictvar(SWEP, "SprintAmount", "NWSprintAmount", 0)
-clunpredictvar(SWEP, "LastProceduralFireTime", "NWLastProceduralFireTime", 0)
 clunpredictvar(SWEP, "HoldBreathAmount", "NWHoldBreathAmount", 0)
