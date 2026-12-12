@@ -1220,7 +1220,7 @@ local conVars = {
     // --------------------------- Cust v2
     {
         name = "c2_enable",
-        default = "1",
+        default = "0",
         client = true,
     },
     {
@@ -1277,28 +1277,28 @@ local conVars = {
     // --------------------------- HUD v2
     {
         name = "h2_enable",
-        default = "1",
+        default = "0",
         client = true,
     },
     {
         name = "h2_enable_health",
-        default = "1",
+        default = "0",
         client = true,
     },
     {
         name = "h2_enable_ammo",
-        default = "1",
+        default = "0",
         client = true,
     },
     {
         name = "h2_enable_grenade",
-        default = "1",
+        default = "0",
         client = true,
     },
     // --------------------------- Spawnmenu v2
     {
         name = "s2_enable",
-        default = "1",
+        default = "0",
         client = true,
     },
 }
